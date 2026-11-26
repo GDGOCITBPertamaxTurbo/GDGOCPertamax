@@ -1,8 +1,20 @@
-export type College = 'ITB' | 'PENS' | 'UNAIR' | 'Universitas Jember' | 'ITS';
+import { College } from './data/campuses.js';
+
+export interface Profile {
+  id: string;
+  name: string;
+  college: College;
+  major: string;
+  description: string;
+  whatsapp: string;
+  instagram: string;
+  avatar_color: string;
+  created_at: string;
+}
 
 export type FriendStatus = 'none' | 'pending_sent' | 'pending_received' | 'accepted';
 
-export interface BuddyProfile {
+export interface PublicProfile {
   id: string;
   name: string;
   college: College;
@@ -12,25 +24,24 @@ export interface BuddyProfile {
   created_at: string;
   friend_status: FriendStatus;
   friend_request_id?: string;
+  // Contact fields are ONLY populated when friend_status === 'accepted' or when viewing own profile
   whatsapp?: string;
   instagram?: string;
 }
 
-export interface FriendRequestItem {
+export interface FriendRequestRecord {
   id: string;
   sender_id: string;
   receiver_id: string;
   status: 'pending' | 'accepted' | 'declined';
   created_at: string;
-  direction: 'incoming' | 'outgoing';
-  other_profile: BuddyProfile | null;
 }
 
 export type EventCategory = 'Hackathon' | 'Bootcamp' | 'Scholarship';
 export type EventScope = 'National' | 'International' | 'Regional';
 export type EventMode = 'Online' | 'Offline';
 
-export interface EventNewsItem {
+export interface EventItem {
   id: string;
   title: string;
   category: EventCategory;
