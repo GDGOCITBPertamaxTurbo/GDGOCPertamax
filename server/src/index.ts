@@ -216,6 +216,7 @@ app.patch('/api/friend-requests/:id', async (req, res) => {
 app.get('/api/events', async (req, res) => {
   try {
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const scope = typeof req.query.scope === 'string' ? req.query.scope.trim() : '';
     let events = await db.getEvents();
     if (events.length === 0) {
       const scraped = await runEventScraper();
@@ -223,9 +224,15 @@ app.get('/api/events', async (req, res) => {
       events = scraped.events;
     }
 
-    const filtered = category && category !== 'All'
-      ? events.filter((e) => e.category.toLowerCase() === category.toLowerCase())
-      : events;
+    const filtered = events.filter((e) => {
+      if (category && category !== 'All' && e.category.toLowerCase() !== category.toLowerCase()) {
+        return false;
+      }
+      if (scope && scope !== 'All' && e.scope.toLowerCase() !== scope.toLowerCase()) {
+        return false;
+      }
+      return true;
+    });
 
     res.json({ events: filtered });
   } catch (err) {

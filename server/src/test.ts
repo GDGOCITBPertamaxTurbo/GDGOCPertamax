@@ -134,6 +134,23 @@ async function runTests() {
       assert.ok(ev.source_url.startsWith('http'));
     }
 
+    // 6. Check scope filter on events endpoint
+    const natRes = await fetch(`${baseUrl}/api/events?scope=National`);
+    assert.equal(natRes.status, 200);
+    const natJson = await natRes.json();
+    assert.ok(Array.isArray(natJson.events));
+    for (const ev of natJson.events) {
+      assert.equal(ev.scope, 'National');
+    }
+
+    const intlRes = await fetch(`${baseUrl}/api/events?scope=International`);
+    assert.equal(intlRes.status, 200);
+    const intlJson = await intlRes.json();
+    assert.ok(Array.isArray(intlJson.events));
+    for (const ev of intlJson.events) {
+      assert.equal(ev.scope, 'International');
+    }
+
     console.log('ALL BACKEND TESTS PASSED!');
   } finally {
     server.close();

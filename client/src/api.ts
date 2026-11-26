@@ -85,9 +85,10 @@ export async function respondFriendRequest(
   }
 }
 
-export async function fetchEvents(category?: string): Promise<EventNewsItem[]> {
+export async function fetchEvents(category?: string, scope?: string): Promise<EventNewsItem[]> {
   const search = new URLSearchParams();
   if (category && category !== 'All') search.set('category', category);
+  if (scope && scope !== 'All') search.set('scope', scope);
   const res = await fetch(`${API_BASE}/events?${search.toString()}`);
   if (!res.ok) throw new Error('Failed to load events');
   const data = await res.json();
