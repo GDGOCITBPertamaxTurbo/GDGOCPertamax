@@ -1,0 +1,17 @@
+# Environment variables (Rahasia)
+.env
+**/.env
+
+# Frontend (Node/React)
+node_modules/
+dist/
+
+# Backend (Python)
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Supabase local temp
+supabase/.branches/
+supabase/.temp/
