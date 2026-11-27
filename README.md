@@ -55,3 +55,8 @@ cd client
 npm install
 npm run dev
 ```
+### 3. Gitpush 
+'''bash 
+git add.
+git commit -m "deskripsi"
+git push
