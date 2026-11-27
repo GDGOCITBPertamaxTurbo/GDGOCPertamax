@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import cron from 'node-cron';
@@ -17,6 +17,51 @@ app.use(cors());
 app.use(express.json());
 
 const DEFAULT_EMPTY_DESCRIPTION = 'this user doesnt have any description yet';
+const GMAIL_REGEX = /^[^\s@]+@(gmail\.com|googlemail\.com)$/i;
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, hashHex] = stored.split(':');
+  if (!salt || !hashHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(hashHex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function normalizeWhatsApp(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+  const str = typeof raw === 'string' ? raw.trim() : '';
+  if (!str) return { ok: true, value: '' };
+  if (/[a-zA-Z]/.test(str)) {
+    return { ok: false, error: 'Nomor WhatsApp hanya boleh diisi dengan angka.' };
+  }
+  const digits = str.replace(/\D/g, '');
+  if (!digits) {
+    return { ok: false, error: 'Nomor WhatsApp hanya boleh diisi dengan angka.' };
+  }
+
+  let local = digits;
+  if (digits.startsWith('0')) {
+    local = digits.slice(1);
+  } else if (digits.startsWith('62')) {
+    local = digits.slice(2);
+  }
+
+  if (local.length < 7 || local.length > 14) {
+    return { ok: false, error: 'Nomor WhatsApp harus terdiri dari 8 hingga 15 digit angka.' };
+  }
+
+  const p1 = local.slice(0, 3);
+  const p2 = local.slice(3, 7);
+  const p3 = local.slice(7);
+  const formatted = p3 ? `+62-${p1}-${p2}-${p3}` : p2 ? `+62-${p1}-${p2}` : `+62-${p1}`;
+  return { ok: true, value: formatted };
+}
 
 function toPublicProfile(
   profile: Profile,
@@ -53,9 +98,14 @@ function toPublicProfile(
     description: profile.description,
     avatar_color: profile.avatar_color,
     created_at: profile.created_at,
+    is_gmail_verified: Boolean(profile.email),
     friend_status: friendStatus,
     friend_request_id: friendRequestId,
   };
+
+  if (isSelf && profile.email) {
+    result.email = profile.email;
+  }
 
   if (canViewContact) {
     result.whatsapp = profile.whatsapp;
@@ -65,8 +115,77 @@ function toPublicProfile(
   return result;
 }
 
+function extractBearerToken(req: express.Request): string | null {
+  const auth = req.header('authorization');
+  if (!auth || !auth.toLowerCase().startsWith('bearer ')) return null;
+  return auth.slice(7).trim() || null;
+}
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, supabase: db.isUsingSupabase() });
+});
+
+app.get('/api/auth/config', (_req, res) => {
+  res.json({
+    supabaseConfigured: db.isUsingSupabase(),
+  });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!email || !GMAIL_REGEX.test(email)) {
+      return res.status(400).json({ error: 'Masukkan alamat Gmail yang valid (@gmail.com).' });
+    }
+    if (!password) {
+      return res.status(400).json({ error: 'Password wajib diisi.' });
+    }
+
+    const profile = await db.getProfileByEmail(email);
+    if (!profile || !profile.password_hash || !verifyPassword(password, profile.password_hash)) {
+      return res.status(401).json({ error: 'Email Gmail atau password salah.' });
+    }
+
+    const requests = await db.getFriendRequestsForUser(profile.id);
+    res.json({ profile: toPublicProfile(profile, profile.id, requests) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Gagal login dengan Gmail' });
+  }
+});
+
+app.post('/api/auth/supabase-sync', async (req, res) => {
+  try {
+    const token = extractBearerToken(req) || (typeof req.body?.access_token === 'string' ? req.body.access_token.trim() : '');
+    if (!token) {
+      return res.status(400).json({ error: 'Supabase access token is required' });
+    }
+
+    const authUser = await db.verifySupabaseUser(token);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Sesi Supabase tidak valid atau sudah kedaluwarsa' });
+    }
+
+    let profile = await db.getProfileByAuthUserId(authUser.id);
+    if (!profile) {
+      const byEmail = await db.getProfileByEmail(authUser.email);
+      if (byEmail) {
+        profile = (await db.updateProfile(byEmail.id, { auth_user_id: authUser.id })) ?? byEmail;
+      }
+    }
+
+    const requests = profile ? await db.getFriendRequestsForUser(profile.id) : [];
+
+    res.json({
+      authUser,
+      profile: profile ? toPublicProfile(profile, profile.id, requests) : null,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to sync Supabase Auth session' });
+  }
 });
 
 app.get('/api/campuses', (_req, res) => {
@@ -107,27 +226,103 @@ app.get('/api/profiles', async (req, res) => {
   }
 });
 
-app.post('/api/profiles', async (req, res) => {
+async function handleCreateProfile(req: express.Request, res: express.Response, requirePassword: boolean) {
   try {
-    const { name, college, major, description, whatsapp = '', instagram = '', avatar_color } = req.body ?? {};
+    const {
+      name,
+      college,
+      major,
+      description,
+      whatsapp = '',
+      instagram = '',
+      avatar_color,
+      email,
+      password,
+      auth_user_id,
+    } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
-      return res.status(400).json({ error: 'Name is required' });
+      return res.status(400).json({ error: 'Nama lengkap wajib diisi' });
     }
     if (!college || typeof college !== 'string' || !isValidCollege(college)) {
       return res.status(400).json({
-        error: `College must be one of: ${ALLOWED_COLLEGES.join(', ')}`,
+        error: `Kampus harus salah satu dari: ${ALLOWED_COLLEGES.join(', ')}`,
       });
     }
     if (!major || typeof major !== 'string' || !isValidMajorForCollege(college, major)) {
       return res.status(400).json({
-        error: `Major "${major}" is not valid for ${college}`,
+        error: `Jurusan "${major}" tidak tersedia untuk ${college}`,
       });
     }
-    if (!String(whatsapp).trim() && !String(instagram).trim()) {
+
+    const waResult = normalizeWhatsApp(whatsapp);
+    if (!waResult.ok) {
+      return res.status(400).json({ error: waResult.error });
+    }
+    const normalizedWa = waResult.value;
+    const trimmedIg = String(instagram).trim();
+
+    if (!normalizedWa && !trimmedIg) {
       return res.status(400).json({
-        error: 'Please provide at least a WhatsApp number or an Instagram tag so accepted buddies can contact you.',
+        error: 'Isi minimal nomor WhatsApp atau username Instagram agar teman yang diterima dapat menghubungimu.',
       });
+    }
+
+    let passwordHash: string | null = null;
+    if (requirePassword || (typeof password === 'string' && password.length > 0)) {
+      if (typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({
+          error: 'Password minimal 6 karakter.',
+        });
+      }
+      passwordHash = hashPassword(password);
+    }
+
+    let verifiedAuthUserId: string | null = null;
+    let verifiedEmail: string | null = null;
+
+    const token = extractBearerToken(req);
+    if (token) {
+      const authUser = await db.verifySupabaseUser(token);
+      if (!authUser) {
+        return res.status(401).json({ error: 'Token Supabase tidak valid' });
+      }
+      verifiedAuthUserId = authUser.id;
+      verifiedEmail = authUser.email;
+
+      const existing = await db.getProfileByAuthUserId(authUser.id);
+      if (existing) {
+        const reqs = await db.getFriendRequestsForUser(existing.id);
+        return res.status(200).json({ profile: toPublicProfile(existing, existing.id, reqs) });
+      }
+      const existingByEmail = await db.getProfileByEmail(authUser.email);
+      if (existingByEmail) {
+        const linked = (await db.updateProfile(existingByEmail.id, { auth_user_id: authUser.id })) ?? existingByEmail;
+        const reqs = await db.getFriendRequestsForUser(linked.id);
+        return res.status(200).json({ profile: toPublicProfile(linked, linked.id, reqs) });
+      }
+    } else {
+      const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (!normalizedEmail) {
+        return res.status(400).json({
+          error: 'Email Gmail wajib diisi untuk membuat akun mahasiswa baru.',
+        });
+      }
+      if (!GMAIL_REGEX.test(normalizedEmail)) {
+        return res.status(400).json({
+          error: 'Gunakan alamat email Gmail yang valid (@gmail.com).',
+        });
+      }
+      const existingByEmail = await db.getProfileByEmail(normalizedEmail);
+      if (existingByEmail) {
+        return res.status(409).json({
+          error: 'Email Gmail ini sudah terdaftar. Satu Gmail hanya untuk satu akun mahasiswa.',
+        });
+      }
+      verifiedEmail = normalizedEmail;
+      if (typeof auth_user_id === 'string' && /^[0-9a-f-]{36}$/i.test(auth_user_id.trim())) {
+        verifiedAuthUserId = auth_user_id.trim();
+      }
     }
 
     const trimmedDescription = typeof description === 'string' ? description.trim() : '';
@@ -136,19 +331,123 @@ app.post('/api/profiles', async (req, res) => {
 
     const palette = ['#0F766E', '#1D4ED8', '#B45309', '#9F1239', '#374151'];
     const profile = await db.createProfile({
+      auth_user_id: verifiedAuthUserId,
+      email: verifiedEmail,
+      password_hash: passwordHash,
       name: name.trim(),
       college,
       major,
       description: finalDescription,
-      whatsapp: String(whatsapp).trim(),
-      instagram: String(instagram).trim(),
+      whatsapp: normalizedWa,
+      instagram: trimmedIg,
       avatar_color: avatar_color || palette[Math.floor(Math.random() * palette.length)],
     });
 
-    res.status(201).json({ profile });
+    const requests = await db.getFriendRequestsForUser(profile.id);
+    res.status(201).json({ profile: toPublicProfile(profile, profile.id, requests) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to create profile' });
+  }
+}
+
+app.post('/api/profiles', (req, res) => handleCreateProfile(req, res, false));
+app.post('/api/auth/register', (req, res) => handleCreateProfile(req, res, true));
+
+app.patch('/api/profiles/:id', async (req, res) => {
+  try {
+    const viewerId = req.header('x-user-id')?.trim();
+    const targetId = req.params.id;
+    if (!viewerId) {
+      return res.status(400).json({ error: 'x-user-id header is required' });
+    }
+    if (viewerId !== targetId) {
+      return res.status(403).json({ error: 'Kamu hanya dapat mengedit profil milikmu sendiri' });
+    }
+
+    const existing = await db.getProfileById(targetId);
+    if (!existing) {
+      return res.status(404).json({ error: 'Profil tidak ditemukan' });
+    }
+
+    const { name, college, major, description, whatsapp, instagram, email } = req.body ?? {};
+
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+      return res.status(400).json({ error: 'Nama lengkap tidak boleh kosong' });
+    }
+
+    const nextCollege = college !== undefined ? String(college).trim() : existing.college;
+    const nextMajor = major !== undefined ? String(major).trim() : existing.major;
+
+    if (!isValidCollege(nextCollege)) {
+      return res.status(400).json({
+        error: `Kampus harus salah satu dari: ${ALLOWED_COLLEGES.join(', ')}`,
+      });
+    }
+    if ((college !== undefined || major !== undefined) && !isValidMajorForCollege(nextCollege, nextMajor)) {
+      return res.status(400).json({
+        error: `Jurusan "${nextMajor}" tidak tersedia untuk ${nextCollege}`,
+      });
+    }
+
+    let nextWhatsapp = existing.whatsapp;
+    if (whatsapp !== undefined) {
+      const waResult = normalizeWhatsApp(whatsapp);
+      if (!waResult.ok) {
+        return res.status(400).json({ error: waResult.error });
+      }
+      nextWhatsapp = waResult.value;
+    }
+    const nextInstagram = instagram !== undefined ? String(instagram).trim() : existing.instagram;
+    if (!nextWhatsapp && !nextInstagram) {
+      return res.status(400).json({
+        error: 'Sisakan minimal satu kontak (WhatsApp atau Instagram).',
+      });
+    }
+
+    let nextEmail: string | null | undefined = undefined;
+    if (email !== undefined) {
+      const cleaned = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (!cleaned) {
+        return res.status(400).json({ error: 'Setiap akun mahasiswa wajib terhubung dengan satu alamat Gmail.' });
+      } else if (!GMAIL_REGEX.test(cleaned)) {
+        return res.status(400).json({ error: 'Gunakan alamat email Gmail yang valid (@gmail.com).' });
+      } else {
+        const other = await db.getProfileByEmail(cleaned);
+        if (other && other.id !== targetId) {
+          return res.status(409).json({ error: 'Email Gmail ini sudah dipakai akun mahasiswa lain.' });
+        }
+        nextEmail = cleaned;
+      }
+    }
+
+    const trimmedDescription = typeof description === 'string' ? description.trim() : undefined;
+    const finalDescription =
+      trimmedDescription !== undefined
+        ? trimmedDescription.length > 0
+          ? trimmedDescription
+          : DEFAULT_EMPTY_DESCRIPTION
+        : undefined;
+
+    const updated = await db.updateProfile(targetId, {
+      name: name !== undefined ? String(name).trim() : undefined,
+      college: college !== undefined ? (nextCollege as Profile['college']) : undefined,
+      major: major !== undefined || college !== undefined ? nextMajor : undefined,
+      description: finalDescription,
+      whatsapp: whatsapp !== undefined ? nextWhatsapp : undefined,
+      instagram: instagram !== undefined ? nextInstagram : undefined,
+      email: nextEmail,
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Profil tidak ditemukan' });
+    }
+
+    const requests = await db.getFriendRequestsForUser(targetId);
+    res.json({ profile: toPublicProfile(updated, viewerId, requests) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update profile' });
   }
 });
 
@@ -160,12 +459,12 @@ app.delete('/api/profiles/:id', async (req, res) => {
       return res.status(400).json({ error: 'x-user-id header is required' });
     }
     if (viewerId !== targetId) {
-      return res.status(403).json({ error: 'You can only delete your own account' });
+      return res.status(403).json({ error: 'Kamu hanya dapat menghapus akun milikmu sendiri' });
     }
 
     const deleted = await db.deleteProfile(targetId);
     if (!deleted) {
-      return res.status(404).json({ error: 'Profile not found' });
+      return res.status(404).json({ error: 'Profil tidak ditemukan' });
     }
 
     res.json({ deleted: true, id: targetId });
@@ -231,251 +530,10 @@ app.patch('/api/friend-requests/:id', async (req, res) => {
     const updated = await db.updateFriendRequestStatus(req.params.id, status);
     if (!updated) return res.status(404).json({ error: 'Friend request not found' });
 
-    // Becoming friends automatically unlocks any pending DM thread between them
-    if (status === 'accepted') {
-      const thread = await db.getDirectThreadBetween(updated.sender_id, updated.receiver_id);
-      if (thread && thread.status === 'pending') {
-        await db.updateDirectThreadStatus(thread.id, 'accepted');
-      }
-    }
-
     res.json({ request: updated });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to update friend request' });
-  }
-});
-
-// --- Global All Chat ---
-app.get('/api/chat/all', async (_req, res) => {
-  try {
-    const [messages, profiles] = await Promise.all([db.getAllMessages(), db.getProfiles()]);
-    const profileMap = new Map(profiles.map((p) => [p.id, p]));
-
-    const enriched = messages
-      .filter((m) => profileMap.has(m.sender_id))
-      .map((m) => {
-        const sender = profileMap.get(m.sender_id)!;
-        return {
-          ...m,
-          sender_name: sender.name,
-          sender_college: sender.college,
-          sender_avatar_color: sender.avatar_color,
-        };
-      });
-
-    res.json({ messages: enriched });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to load all-chat messages' });
-  }
-});
-
-app.post('/api/chat/all', async (req, res) => {
-  try {
-    const senderId = req.header('x-user-id')?.trim();
-    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
-    if (!senderId) return res.status(400).json({ error: 'x-user-id header is required' });
-    if (!content) return res.status(400).json({ error: 'Message content cannot be empty' });
-
-    const sender = await db.getProfileById(senderId);
-    if (!sender) return res.status(404).json({ error: 'Sender profile not found' });
-
-    const created = await db.createAllMessage(senderId, content);
-    res.status(201).json({
-      message: {
-        ...created,
-        sender_name: sender.name,
-        sender_college: sender.college,
-        sender_avatar_color: sender.avatar_color,
-      },
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to send message' });
-  }
-});
-
-// --- Personal DM Chat ---
-app.get('/api/chat/direct', async (req, res) => {
-  try {
-    const viewerId = req.header('x-user-id')?.trim();
-    if (!viewerId) return res.status(400).json({ error: 'x-user-id header is required' });
-
-    const [threads, profiles, friendRequests] = await Promise.all([
-      db.getDirectThreadsForUser(viewerId),
-      db.getProfiles(),
-      db.getFriendRequestsForUser(viewerId),
-    ]);
-
-    const profileMap = new Map(profiles.map((p) => [p.id, p]));
-
-    const summaries = await Promise.all(
-      threads.map(async (t) => {
-        const partnerId = t.sender_id === viewerId ? t.receiver_id : t.sender_id;
-        const partner = profileMap.get(partnerId);
-        if (!partner) return null;
-
-        const isFriend = friendRequests.some(
-          (r) =>
-            r.status === 'accepted' &&
-            ((r.sender_id === viewerId && r.receiver_id === partnerId) ||
-              (r.sender_id === partnerId && r.receiver_id === viewerId))
-        );
-
-        const messages = await db.getDirectMessages(t.id);
-        const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-        const effectiveStatus = isFriend ? 'accepted' : t.status;
-        const direction = t.receiver_id === viewerId ? 'incoming' : 'outgoing';
-
-        return {
-          id: t.id,
-          partner_id: partnerId,
-          partner_profile: toPublicProfile(partner, viewerId, friendRequests),
-          is_friend: isFriend,
-          status: effectiveStatus,
-          direction,
-          requires_acceptance: !isFriend && t.status === 'pending' && t.receiver_id === viewerId,
-          last_message: lastMessage,
-          created_at: t.created_at,
-          updated_at: t.updated_at,
-        };
-      })
-    );
-
-    res.json({ threads: summaries.filter(Boolean) });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to load direct chat threads' });
-  }
-});
-
-app.get('/api/chat/direct/:partnerId/messages', async (req, res) => {
-  try {
-    const viewerId = req.header('x-user-id')?.trim();
-    const { partnerId } = req.params;
-    if (!viewerId) return res.status(400).json({ error: 'x-user-id header is required' });
-
-    const [partner, isFriend, thread] = await Promise.all([
-      db.getProfileById(partnerId),
-      db.areFriends(viewerId, partnerId),
-      db.getDirectThreadBetween(viewerId, partnerId),
-    ]);
-
-    if (!partner) return res.status(404).json({ error: 'Partner profile not found' });
-
-    if (!thread) {
-      return res.json({
-        thread: {
-          id: null,
-          partner_id: partnerId,
-          is_friend: isFriend,
-          status: isFriend ? 'accepted' : 'none',
-          direction: 'outgoing',
-          requires_acceptance: false,
-        },
-        messages: [],
-      });
-    }
-
-    const messages = await db.getDirectMessages(thread.id);
-    const effectiveStatus = isFriend ? 'accepted' : thread.status;
-
-    res.json({
-      thread: {
-        id: thread.id,
-        partner_id: partnerId,
-        is_friend: isFriend,
-        status: effectiveStatus,
-        direction: thread.receiver_id === viewerId ? 'incoming' : 'outgoing',
-        requires_acceptance: !isFriend && thread.status === 'pending' && thread.receiver_id === viewerId,
-      },
-      messages,
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to load direct messages' });
-  }
-});
-
-app.post('/api/chat/direct/:partnerId/messages', async (req, res) => {
-  try {
-    const senderId = req.header('x-user-id')?.trim();
-    const { partnerId } = req.params;
-    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
-
-    if (!senderId) return res.status(400).json({ error: 'x-user-id header is required' });
-    if (!partnerId || partnerId === senderId) {
-      return res.status(400).json({ error: 'Valid partnerId is required' });
-    }
-    if (!content) return res.status(400).json({ error: 'Message content cannot be empty' });
-
-    const [sender, partner, isFriend] = await Promise.all([
-      db.getProfileById(senderId),
-      db.getProfileById(partnerId),
-      db.areFriends(senderId, partnerId),
-    ]);
-    if (!sender || !partner) {
-      return res.status(404).json({ error: 'Profile not found' });
-    }
-
-    let thread = await db.getDirectThreadBetween(senderId, partnerId);
-
-    if (!thread) {
-      // Friends start immediately as accepted; non-friends start as pending message request
-      thread = await db.createDirectThread(senderId, partnerId, isFriend ? 'accepted' : 'pending');
-    } else if (isFriend && thread.status !== 'accepted') {
-      thread = (await db.updateDirectThreadStatus(thread.id, 'accepted')) ?? thread;
-    }
-
-    if (!isFriend) {
-      if (thread.status === 'declined') {
-        return res.status(403).json({
-          error: 'Permintaan pesan ditolak oleh penerima.',
-        });
-      }
-      if (thread.status === 'pending' && thread.receiver_id === senderId) {
-        return res.status(403).json({
-          error: 'Terima (Acc) permintaan pesan terlebih dahulu sebelum membalas.',
-        });
-      }
-    }
-
-    const message = await db.createDirectMessage(thread.id, senderId, content);
-    res.status(201).json({
-      thread: {
-        ...thread,
-        is_friend: isFriend,
-        status: isFriend ? 'accepted' : thread.status,
-      },
-      message,
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to send direct message' });
-  }
-});
-
-app.patch('/api/chat/direct/:threadId', async (req, res) => {
-  try {
-    const viewerId = req.header('x-user-id')?.trim();
-    const { status } = req.body ?? {};
-    if (!viewerId) return res.status(400).json({ error: 'x-user-id header is required' });
-    if (status !== 'accepted' && status !== 'declined') {
-      return res.status(400).json({ error: 'status must be "accepted" or "declined"' });
-    }
-
-    const existing = await db.getDirectThreadById(req.params.threadId);
-    if (!existing) return res.status(404).json({ error: 'Chat thread not found' });
-    if (existing.receiver_id !== viewerId) {
-      return res.status(403).json({ error: 'Only the recipient can accept or decline this message request' });
-    }
-
-    const updated = await db.updateDirectThreadStatus(existing.id, status);
-    res.json({ thread: updated });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to update direct chat thread' });
   }
 });
 
@@ -484,24 +542,21 @@ app.get('/api/events', async (req, res) => {
   try {
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const scope = typeof req.query.scope === 'string' ? req.query.scope.trim() : '';
-    let events = await db.getEvents();
+    let events = await db.getEvents({ category, scope });
+
     if (events.length === 0) {
-      const scraped = await runEventScraper();
-      await db.replaceEvents(scraped.events);
-      events = scraped.events;
+      const allEvents = category || scope ? await db.getEvents() : [];
+      if (allEvents.length === 0) {
+        const scraped = await runEventScraper();
+        await db.replaceEvents(scraped.events);
+        events = await db.getEvents({ category, scope });
+      }
     }
 
-    const filtered = events.filter((e) => {
-      if (category && category !== 'All' && e.category.toLowerCase() !== category.toLowerCase()) {
-        return false;
-      }
-      if (scope && scope !== 'All' && e.scope.toLowerCase() !== scope.toLowerCase()) {
-        return false;
-      }
-      return true;
+    res.json({
+      events,
+      source: db.isUsingSupabase() ? 'supabase' : 'local',
     });
-
-    res.json({ events: filtered });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to load events' });
@@ -511,12 +566,15 @@ app.get('/api/events', async (req, res) => {
 app.post('/api/events/scrape', async (_req, res) => {
   try {
     const result = await runEventScraper();
-    await db.replaceEvents(result.events);
+    const syncResult = await db.replaceEvents(result.events);
     res.json({
       message: 'Scrape completed',
       totalEvents: result.events.length,
       liveScrapedCount: result.liveScrapedCount,
       sourcesChecked: result.sourcesChecked,
+      syncedToSupabase: syncResult.syncedToSupabase,
+      savedCount: syncResult.savedCount,
+      warning: syncResult.warning,
       events: result.events,
     });
   } catch (err) {
@@ -525,7 +583,6 @@ app.post('/api/events/scrape', async (_req, res) => {
   }
 });
 
-// Start server only when executed directly (not when imported in tests)
 const isDirectRun = process.argv[1]?.endsWith('index.ts') || process.argv[1]?.endsWith('index.js');
 if (isDirectRun) {
   const port = Number(process.env.PORT || 4000);
@@ -533,17 +590,21 @@ if (isDirectRun) {
     console.log(`[Server] Running on http://localhost:${port}`);
     try {
       const result = await runEventScraper();
-      await db.replaceEvents(result.events);
-      console.log(`[Scraper] Initialized ${result.events.length} verified events`);
+      const syncResult = await db.replaceEvents(result.events);
+      console.log(
+        `[Scraper] Initialized ${result.events.length} verified events (Supabase synced: ${syncResult.syncedToSupabase}, saved: ${syncResult.savedCount})`
+      );
     } catch (err) {
       console.error('[Scraper] Initial scrape error:', err);
     }
   });
 
-  // Schedule automated scraping every 6 hours
   cron.schedule('0 */6 * * *', async () => {
     console.log('[Scraper] Running scheduled 6-hour scrape...');
     const result = await runEventScraper();
-    await db.replaceEvents(result.events);
+    const syncResult = await db.replaceEvents(result.events);
+    console.log(
+      `[Scraper] Scheduled scrape finished (${result.events.length} events, Supabase synced: ${syncResult.syncedToSupabase})`
+    );
   });
 }

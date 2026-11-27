@@ -50,8 +50,51 @@ async function runTests() {
     });
     assert.equal(badMajorRes.status, 400);
 
-    // 4. Optional description defaults to "this user doesnt have any description yet"
-    const userARes = await fetch(`${baseUrl}/api/profiles`, {
+    // 4. Reject missing or non-Gmail email when creating student account
+    const missingEmailRes = await fetch(`${baseUrl}/api/profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test No Gmail',
+        college: 'ITB',
+        major: 'Teknik Informatika',
+        whatsapp: '+628111111',
+      }),
+    });
+    assert.equal(missingEmailRes.status, 400);
+
+    const badEmailRes = await fetch(`${baseUrl}/api/profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test Non Gmail',
+        college: 'ITB',
+        major: 'Teknik Informatika',
+        email: 'student@yahoo.com',
+        whatsapp: '+628111111',
+      }),
+    });
+    assert.equal(badEmailRes.status, 400);
+
+    // 5. Reject non-numeric WhatsApp & convert 0892... to +62-892-...
+    const badWaRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test Bad WA',
+        college: 'ITB',
+        major: 'Teknik Informatika',
+        email: `badwa.${Date.now()}@gmail.com`,
+        password: 'password123',
+        whatsapp: '0892abc345',
+      }),
+    });
+    assert.equal(badWaRes.status, 400);
+
+    // 6. Optional description defaults & valid Gmail + Password registration + WA normalization
+    const uniqueGmailA = `alpha.${Date.now()}@gmail.com`;
+    const uniqueGmailB = `beta.${Date.now()}@gmail.com`;
+    const userARes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -59,13 +102,55 @@ async function runTests() {
         college: 'ITB',
         major: 'Teknik Informatika',
         description: '',
-        whatsapp: '+6281111111',
+        email: uniqueGmailA,
+        password: 'secretpassword',
+        whatsapp: '089234567890',
         instagram: '@alpha.itb',
       }),
     });
     assert.equal(userARes.status, 201);
     const { profile: userA } = await userARes.json();
     assert.equal(userA.description, 'this user doesnt have any description yet');
+    assert.equal(userA.whatsapp, '+62-892-3456-7890');
+    const hasEmailColumn = Boolean(userA.email);
+    if (hasEmailColumn) {
+      assert.equal(userA.email, uniqueGmailA);
+      assert.equal(userA.is_gmail_verified, true);
+
+      // Login with Gmail + Password
+      const badLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: uniqueGmailA, password: 'wrongpassword' }),
+      });
+      assert.equal(badLoginRes.status, 401);
+
+      const goodLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: uniqueGmailA, password: 'secretpassword' }),
+      });
+      assert.equal(goodLoginRes.status, 200);
+      const { profile: loggedInA } = await goodLoginRes.json();
+      assert.equal(loggedInA.id, userA.id);
+
+      // Duplicate Gmail must be rejected (1 Gmail = 1 student account)
+      const dupRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Tester Duplicate',
+          college: 'ITB',
+          major: 'Teknik Informatika',
+          email: uniqueGmailA,
+          password: 'secretpassword',
+          whatsapp: '0899999999',
+        }),
+      });
+      assert.equal(dupRes.status, 409);
+    } else {
+      console.warn('[Test Note] Remote Supabase profiles table does not yet have `email` / `auth_user_id` / `password_hash` columns. Run server/schema.sql in Supabase SQL Editor.');
+    }
 
     const userBRes = await fetch(`${baseUrl}/api/profiles`, {
       method: 'POST',
@@ -75,80 +160,57 @@ async function runTests() {
         college: 'ITS',
         major: 'Sistem Informasi',
         description: 'Good at Calculus. Need teaching in Algorithms. Character: cheerful.',
-        whatsapp: '+6282222222',
+        email: uniqueGmailB,
+        whatsapp: '0822222222',
         instagram: '@beta.its',
       }),
     });
     assert.equal(userBRes.status, 201);
     const { profile: userB } = await userBRes.json();
+    assert.equal(userB.whatsapp, '+62-822-2222-22');
 
-    // 5. Personal DM request before friendship: B must accept A's DM request before replying
-    const dmSendRes = await fetch(`${baseUrl}/api/chat/direct/${userB.id}/messages`, {
-      method: 'POST',
+    // 6. Edit profile endpoint (PATCH /api/profiles/:id)
+    const editRes = await fetch(`${baseUrl}/api/profiles/${userA.id}`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'x-user-id': userA.id },
-      body: JSON.stringify({ content: 'Halo Beta, mau belajar bareng?' }),
+      body: JSON.stringify({
+        name: 'Tester Alpha Edited',
+        description: 'Fokus riset Machine Learning dan backend Go.',
+        instagram: '@alpha.updated',
+      }),
     });
-    assert.equal(dmSendRes.status, 201);
-    const dmSendJson = await dmSendRes.json();
-    assert.equal(dmSendJson.thread.status, 'pending');
-    assert.ok(dmSendJson.message.created_at);
+    assert.equal(editRes.status, 200);
+    const { profile: userAEdited } = await editRes.json();
+    assert.equal(userAEdited.name, 'Tester Alpha Edited');
+    assert.equal(userAEdited.description, 'Fokus riset Machine Learning dan backend Go.');
+    assert.equal(userAEdited.instagram, '@alpha.updated');
 
-    // B sees pending incoming thread requiring acceptance
-    const bThreadsRes = await fetch(`${baseUrl}/api/chat/direct`, {
-      headers: { 'x-user-id': userB.id },
-    });
-    assert.equal(bThreadsRes.status, 200);
-    const bThreadsJson = await bThreadsRes.json();
-    const pendingThread = bThreadsJson.threads.find((t: { partner_id: string }) => t.partner_id === userA.id);
-    assert.ok(pendingThread);
-    assert.equal(pendingThread.requires_acceptance, true);
-
-    // B cannot reply before accepting
-    const bReplyBlocked = await fetch(`${baseUrl}/api/chat/direct/${userA.id}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-user-id': userB.id },
-      body: JSON.stringify({ content: 'Harusnya belum bisa' }),
-    });
-    assert.equal(bReplyBlocked.status, 403);
-
-    // B accepts DM request
-    const acceptDmRes = await fetch(`${baseUrl}/api/chat/direct/${pendingThread.id}`, {
+    // Unauthorized edit by another user should fail
+    const badEditRes = await fetch(`${baseUrl}/api/profiles/${userA.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'x-user-id': userB.id },
-      body: JSON.stringify({ status: 'accepted' }),
+      body: JSON.stringify({ name: 'Hijacked' }),
     });
-    assert.equal(acceptDmRes.status, 200);
+    assert.equal(badEditRes.status, 403);
 
-    // Now B can reply
-    const bReplyOk = await fetch(`${baseUrl}/api/chat/direct/${userA.id}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-user-id': userB.id },
-      body: JSON.stringify({ content: 'Halo Alpha, ayo!' }),
-    });
-    assert.equal(bReplyOk.status, 201);
+    // 7. Chat endpoints removed (should return 404)
+    const chatAllRes = await fetch(`${baseUrl}/api/chat/all`);
+    assert.equal(chatAllRes.status, 404);
 
-    // 6. All Chat test
-    const allPostRes = await fetch(`${baseUrl}/api/chat/all`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-user-id': userA.id },
-      body: JSON.stringify({ content: 'Pesan publik dari Alpha' }),
-    });
-    assert.equal(allPostRes.status, 201);
-    const allGetRes = await fetch(`${baseUrl}/api/chat/all`);
-    assert.equal(allGetRes.status, 200);
-    const allGetJson = await allGetRes.json();
-    assert.ok(allGetJson.messages.some((m: { content: string; created_at: string }) => m.content === 'Pesan publik dari Alpha' && Boolean(m.created_at)));
-
-    // 7. Friend request privacy gating
+    // 8. Friend request privacy gating (including email privacy)
     const listBefore = await fetch(`${baseUrl}/api/profiles`, {
-      headers: { 'x-user-id': userA.id },
+      headers: { 'x-user-id': userB.id },
     });
     const beforeJson = await listBefore.json();
-    const bBefore = beforeJson.profiles.find((p: { id: string }) => p.id === userB.id);
-    assert.ok(bBefore);
-    assert.equal(bBefore.whatsapp, undefined);
-    assert.equal(bBefore.instagram, undefined);
-    assert.equal(bBefore.friend_status, 'none');
+    const aBefore = beforeJson.profiles.find((p: { id: string }) => p.id === userA.id);
+    assert.ok(aBefore);
+    assert.equal(aBefore.whatsapp, undefined);
+    assert.equal(aBefore.instagram, undefined);
+    assert.equal(aBefore.email, undefined);
+    if (hasEmailColumn) {
+      assert.equal(aBefore.is_gmail_verified, true);
+    }
+    assert.equal(aBefore.friend_status, 'none');
 
     const reqRes = await fetch(`${baseUrl}/api/friend-requests`, {
       method: 'POST',
@@ -171,10 +233,10 @@ async function runTests() {
     const afterJson = await listAfter.json();
     const bAfter = afterJson.profiles.find((p: { id: string }) => p.id === userB.id);
     assert.equal(bAfter.friend_status, 'accepted');
-    assert.equal(bAfter.whatsapp, '+6282222222');
+    assert.equal(bAfter.whatsapp, '+62-822-2222-22');
     assert.equal(bAfter.instagram, '@beta.its');
 
-    // 8. Delete Account removes profile from buddies
+    // 9. Delete Account removes profile from buddies
     const delARes = await fetch(`${baseUrl}/api/profiles/${userA.id}`, {
       method: 'DELETE',
       headers: { 'x-user-id': userA.id },
@@ -188,9 +250,12 @@ async function runTests() {
 
     const listAfterDel = await fetch(`${baseUrl}/api/profiles`);
     const afterDelJson = await listAfterDel.json();
-    assert.equal(afterDelJson.profiles.some((p: { id: string }) => p.id === userA.id || p.id === userB.id), false);
+    assert.equal(
+      afterDelJson.profiles.some((p: { id: string }) => p.id === userA.id || p.id === userB.id),
+      false
+    );
 
-    // 9. Check events endpoint & scope filters
+    // 10. Check events endpoint & scope filters
     const evRes = await fetch(`${baseUrl}/api/events`);
     assert.equal(evRes.status, 200);
     const evJson = await evRes.json();

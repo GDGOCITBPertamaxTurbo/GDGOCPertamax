@@ -2,6 +2,9 @@ import { College } from './data/campuses.js';
 
 export interface Profile {
   id: string;
+  auth_user_id?: string | null;
+  email?: string | null;
+  password_hash?: string | null;
   name: string;
   college: College;
   major: string;
@@ -22,9 +25,11 @@ export interface PublicProfile {
   description: string;
   avatar_color: string;
   created_at: string;
+  is_gmail_verified: boolean;
   friend_status: FriendStatus;
   friend_request_id?: string;
-  // Contact fields are ONLY populated when friend_status === 'accepted' or when viewing own profile
+  // Private fields ONLY populated when friend_status === 'accepted' or when viewing own profile
+  email?: string;
   whatsapp?: string;
   instagram?: string;
 }
@@ -54,30 +59,4 @@ export interface EventItem {
   source_url: string;
   source_name: string;
   scraped_at: string;
-}
-
-export interface AllChatMessageRecord {
-  id: string;
-  sender_id: string;
-  content: string;
-  created_at: string;
-}
-
-export type DirectThreadStatus = 'pending' | 'accepted' | 'declined';
-
-export interface DirectThreadRecord {
-  id: string;
-  sender_id: string;
-  receiver_id: string;
-  status: DirectThreadStatus;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface DirectMessageRecord {
-  id: string;
-  thread_id: string;
-  sender_id: string;
-  content: string;
-  created_at: string;
 }

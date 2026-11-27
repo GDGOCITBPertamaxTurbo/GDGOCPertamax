@@ -1,24 +1,35 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import dotenv from 'dotenv';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import {
-  AllChatMessageRecord,
-  DirectMessageRecord,
-  DirectThreadRecord,
-  DirectThreadStatus,
   EventItem,
   FriendRequestRecord,
   Profile,
 } from '../types.js';
 
+// Load server/.env first, then fallback to workspace root ../.env if empty/unset
+dotenv.config();
+if (!process.env.SUPABASE_URL?.trim() || !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+  const rootEnvPath = path.resolve(process.cwd(), '../.env');
+  if (fs.existsSync(rootEnvPath)) {
+    dotenv.config({ path: rootEnvPath, override: true });
+  }
+}
+
+interface AuthShadowRecord {
+  profile_id: string;
+  auth_user_id?: string | null;
+  email?: string | null;
+  password_hash?: string | null;
+}
+
 interface LocalDatabase {
   profiles: Profile[];
   friend_requests: FriendRequestRecord[];
   events: EventItem[];
-  all_messages: AllChatMessageRecord[];
-  direct_threads: DirectThreadRecord[];
-  direct_messages: DirectMessageRecord[];
+  auth_links?: AuthShadowRecord[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -27,6 +38,8 @@ const LOCAL_DB_PATH = path.join(DATA_DIR, 'local-db.json');
 const SEED_PROFILES: Profile[] = [
   {
     id: '11111111-1111-4111-8111-111111111101',
+    auth_user_id: null,
+    email: 'raka.pratama@gmail.com',
     name: 'Raka Pratama',
     college: 'ITB',
     major: 'Teknik Informatika',
@@ -39,6 +52,8 @@ const SEED_PROFILES: Profile[] = [
   },
   {
     id: '11111111-1111-4111-8111-111111111102',
+    auth_user_id: null,
+    email: 'nadia.kusuma@gmail.com',
     name: 'Nadia Kusuma',
     college: 'ITS',
     major: 'Sistem Informasi',
@@ -51,6 +66,8 @@ const SEED_PROFILES: Profile[] = [
   },
   {
     id: '11111111-1111-4111-8111-111111111103',
+    auth_user_id: null,
+    email: 'dimas.wijaya@gmail.com',
     name: 'Dimas Wijaya',
     college: 'PENS',
     major: 'Sains Data Terapan',
@@ -63,6 +80,8 @@ const SEED_PROFILES: Profile[] = [
   },
   {
     id: '11111111-1111-4111-8111-111111111104',
+    auth_user_id: null,
+    email: 'alya.putri@gmail.com',
     name: 'Alya Putri',
     college: 'UNAIR',
     major: 'Kedokteran',
@@ -75,6 +94,8 @@ const SEED_PROFILES: Profile[] = [
   },
   {
     id: '11111111-1111-4111-8111-111111111105',
+    auth_user_id: null,
+    email: 'bagus.santoso@gmail.com',
     name: 'Bagus Santoso',
     college: 'Universitas Jember',
     major: 'Teknologi Informasi',
@@ -97,20 +118,11 @@ const SEED_REQUESTS: FriendRequestRecord[] = [
   },
 ];
 
-const SEED_ALL_MESSAGES: AllChatMessageRecord[] = [
-  {
-    id: '33333333-3333-4333-8333-333333333301',
-    sender_id: '11111111-1111-4111-8111-111111111101',
-    content: 'Halo teman-teman lintas kampus! Ada yang lagi cari partner tim buat GEMASTIK atau lomba nasional bulan ini?',
-    created_at: '2026-11-26T09:15:00.000Z',
-  },
-  {
-    id: '33333333-3333-4333-8333-333333333302',
-    sender_id: '11111111-1111-4111-8111-111111111102',
-    content: 'Aku tertarik banget! Kebetulan lagi butuh teman yang jago backend atau data buat kolaborasi.',
-    created_at: '2026-11-26T09:22:00.000Z',
-  },
-];
+export interface VerifiedSupabaseUser {
+  id: string;
+  email: string;
+  name?: string;
+}
 
 export class DatabaseService {
   private supabase: SupabaseClient | null = null;
@@ -118,21 +130,19 @@ export class DatabaseService {
     profiles: [...SEED_PROFILES],
     friend_requests: [...SEED_REQUESTS],
     events: [],
-    all_messages: [...SEED_ALL_MESSAGES],
-    direct_threads: [],
-    direct_messages: [],
+    auth_links: [],
   };
 
   constructor() {
     const url = process.env.SUPABASE_URL?.trim();
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
+    this.loadLocal();
     if (url && key) {
       this.supabase = createClient(url, key);
       console.log('[DB] Connected to Supabase PostgreSQL');
     } else {
       console.log('[DB] SUPABASE_URL not set — using local JSON store fallback (data/local-db.json)');
-      this.loadLocal();
     }
   }
 
@@ -152,9 +162,7 @@ export class DatabaseService {
           profiles: parsed.profiles ?? [...SEED_PROFILES],
           friend_requests: parsed.friend_requests ?? [...SEED_REQUESTS],
           events: parsed.events ?? [],
-          all_messages: parsed.all_messages ?? [...SEED_ALL_MESSAGES],
-          direct_threads: parsed.direct_threads ?? [],
-          direct_messages: parsed.direct_messages ?? [],
+          auth_links: parsed.auth_links ?? [],
         };
       } catch {
         this.saveLocal();
@@ -171,6 +179,58 @@ export class DatabaseService {
     fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(this.localDb, null, 2), 'utf-8');
   }
 
+  private isMissingColumnError(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const code = (err as { code?: string }).code;
+    const msg = (err as { message?: string }).message ?? '';
+    return code === '42703' || code === 'PGRST204' || msg.includes('does not exist') || msg.includes('schema cache');
+  }
+
+  private upsertAuthLink(profile: Profile) {
+    if (!profile.email && !profile.auth_user_id && !profile.password_hash) return;
+    const links = this.localDb.auth_links ?? [];
+    const idx = links.findIndex((l) => l.profile_id === profile.id);
+    const record: AuthShadowRecord = {
+      profile_id: profile.id,
+      auth_user_id: profile.auth_user_id ?? (idx !== -1 ? links[idx].auth_user_id : null),
+      email: profile.email ?? (idx !== -1 ? links[idx].email : null),
+      password_hash: profile.password_hash ?? (idx !== -1 ? links[idx].password_hash : null),
+    };
+    if (idx !== -1) {
+      links[idx] = record;
+    } else {
+      links.push(record);
+    }
+    this.localDb.auth_links = links;
+    this.saveLocal();
+  }
+
+  private mergeAuthLink(profile: Profile): Profile {
+    const link = (this.localDb.auth_links ?? []).find((l) => l.profile_id === profile.id);
+    if (!link) return profile;
+    return {
+      ...profile,
+      auth_user_id: profile.auth_user_id ?? link.auth_user_id ?? null,
+      email: profile.email ?? link.email ?? null,
+      password_hash: profile.password_hash ?? link.password_hash ?? null,
+    };
+  }
+
+  async verifySupabaseUser(accessToken: string): Promise<VerifiedSupabaseUser | null> {
+    if (!this.supabase || !accessToken) return null;
+    const { data, error } = await this.supabase.auth.getUser(accessToken);
+    if (error || !data.user || !data.user.email) return null;
+    const fullName =
+      (typeof data.user.user_metadata?.full_name === 'string' && data.user.user_metadata.full_name) ||
+      (typeof data.user.user_metadata?.name === 'string' && data.user.user_metadata.name) ||
+      undefined;
+    return {
+      id: data.user.id,
+      email: data.user.email.toLowerCase(),
+      name: fullName,
+    };
+  }
+
   async getProfiles(): Promise<Profile[]> {
     if (this.supabase) {
       const { data, error } = await this.supabase
@@ -178,7 +238,7 @@ export class DatabaseService {
         .select('*')
         .order('created_at', { ascending: false });
       if (error) throw error;
-      return (data ?? []) as Profile[];
+      return ((data ?? []) as Profile[]).map((p) => this.mergeAuthLink(p));
     }
     return [...this.localDb.profiles].sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -193,15 +253,67 @@ export class DatabaseService {
         .eq('id', id)
         .maybeSingle();
       if (error) throw error;
-      return (data as Profile) ?? null;
+      return data ? this.mergeAuthLink(data as Profile) : null;
     }
     return this.localDb.profiles.find((p) => p.id === id) ?? null;
+  }
+
+  async getProfileByAuthUserId(authUserId: string): Promise<Profile | null> {
+    if (this.supabase) {
+      const { data, error } = await this.supabase
+        .from('profiles')
+        .select('*')
+        .eq('auth_user_id', authUserId)
+        .maybeSingle();
+      if (error) {
+        if (this.isMissingColumnError(error)) {
+          const shadow = (this.localDb.auth_links ?? []).find((l) => l.auth_user_id === authUserId);
+          return this.getProfileById(shadow?.profile_id ?? authUserId);
+        }
+        throw error;
+      }
+      if (data) return this.mergeAuthLink(data as Profile);
+      const shadow = (this.localDb.auth_links ?? []).find((l) => l.auth_user_id === authUserId);
+      if (shadow) return this.getProfileById(shadow.profile_id);
+      return this.getProfileById(authUserId);
+    }
+    return this.localDb.profiles.find((p) => p.auth_user_id === authUserId || p.id === authUserId) ?? null;
+  }
+
+  async getProfileByEmail(email: string): Promise<Profile | null> {
+    const normalized = email.trim().toLowerCase();
+    if (this.supabase) {
+      const { data, error } = await this.supabase
+        .from('profiles')
+        .select('*')
+        .eq('email', normalized)
+        .maybeSingle();
+      if (error) {
+        if (this.isMissingColumnError(error)) {
+          const shadow = (this.localDb.auth_links ?? []).find(
+            (l) => l.email?.toLowerCase() === normalized
+          );
+          return shadow ? this.getProfileById(shadow.profile_id) : null;
+        }
+        throw error;
+      }
+      if (data) return this.mergeAuthLink(data as Profile);
+      const shadow = (this.localDb.auth_links ?? []).find(
+        (l) => l.email?.toLowerCase() === normalized
+      );
+      return shadow ? this.getProfileById(shadow.profile_id) : null;
+    }
+    return (
+      this.localDb.profiles.find((p) => p.email?.toLowerCase() === normalized) ?? null
+    );
   }
 
   async createProfile(input: Omit<Profile, 'id' | 'created_at'>): Promise<Profile> {
     const newProfile: Profile = {
       ...input,
-      id: crypto.randomUUID(),
+      auth_user_id: input.auth_user_id ?? null,
+      email: input.email ? input.email.trim().toLowerCase() : null,
+      id: input.auth_user_id || crypto.randomUUID(),
       created_at: new Date().toISOString(),
     };
     if (this.supabase) {
@@ -210,33 +322,99 @@ export class DatabaseService {
         .insert(newProfile)
         .select()
         .single();
-      if (error) throw error;
-      return data as Profile;
+      if (error) {
+        if (this.isMissingColumnError(error)) {
+          const { auth_user_id: _a, email: _e, password_hash: _p, ...legacyProfile } = newProfile;
+          const retry = await this.supabase
+            .from('profiles')
+            .insert(legacyProfile)
+            .select()
+            .single();
+          if (retry.error) throw retry.error;
+          this.upsertAuthLink(newProfile);
+          return this.mergeAuthLink(retry.data as Profile);
+        }
+        throw error;
+      }
+      this.upsertAuthLink(newProfile);
+      return this.mergeAuthLink(data as Profile);
     }
     this.localDb.profiles.unshift(newProfile);
     this.saveLocal();
     return newProfile;
   }
 
-  async updateProfile(id: string, updates: Partial<Omit<Profile, 'id' | 'created_at'>>): Promise<Profile | null> {
+  async updateProfile(
+    id: string,
+    updates: Partial<Omit<Profile, 'id' | 'created_at'>>
+  ): Promise<Profile | null> {
+    const cleanUpdates: Partial<Omit<Profile, 'id' | 'created_at'>> = {};
+    for (const [key, val] of Object.entries(updates)) {
+      if (val !== undefined) {
+        (cleanUpdates as Record<string, unknown>)[key] = val;
+      }
+    }
+    if (Object.keys(cleanUpdates).length === 0) {
+      return this.getProfileById(id);
+    }
+
     if (this.supabase) {
       const { data, error } = await this.supabase
         .from('profiles')
-        .update(updates)
+        .update(cleanUpdates)
         .eq('id', id)
         .select()
         .maybeSingle();
-      if (error) throw error;
-      return (data as Profile) ?? null;
+      if (error) {
+        if (this.isMissingColumnError(error)) {
+          const { auth_user_id, email, password_hash, ...legacyUpdates } = cleanUpdates;
+          if (auth_user_id !== undefined || email !== undefined || password_hash !== undefined) {
+            this.upsertAuthLink({
+              id,
+              auth_user_id,
+              email,
+              password_hash,
+              name: '',
+              college: 'ITB',
+              major: '',
+              description: '',
+              whatsapp: '',
+              instagram: '',
+              avatar_color: '',
+              created_at: '',
+            });
+          }
+          if (Object.keys(legacyUpdates).length === 0) {
+            return this.getProfileById(id);
+          }
+          const retry = await this.supabase
+            .from('profiles')
+            .update(legacyUpdates)
+            .eq('id', id)
+            .select()
+            .maybeSingle();
+          if (retry.error) throw retry.error;
+          return retry.data ? this.mergeAuthLink(retry.data as Profile) : null;
+        }
+        throw error;
+      }
+      if (data) {
+        this.upsertAuthLink({ ...(data as Profile), ...cleanUpdates });
+        return this.mergeAuthLink(data as Profile);
+      }
+      return null;
     }
     const idx = this.localDb.profiles.findIndex((p) => p.id === id);
     if (idx === -1) return null;
-    this.localDb.profiles[idx] = { ...this.localDb.profiles[idx], ...updates };
+    this.localDb.profiles[idx] = { ...this.localDb.profiles[idx], ...cleanUpdates };
     this.saveLocal();
     return this.localDb.profiles[idx];
   }
 
   async deleteProfile(id: string): Promise<boolean> {
+    this.localDb.auth_links = (this.localDb.auth_links ?? []).filter((l) => l.profile_id !== id);
+    this.saveLocal();
+
     if (this.supabase) {
       const { data: existing, error: findErr } = await this.supabase
         .from('profiles')
@@ -258,18 +436,6 @@ export class DatabaseService {
     this.localDb.friend_requests = this.localDb.friend_requests.filter(
       (r) => r.sender_id !== id && r.receiver_id !== id
     );
-    this.localDb.all_messages = this.localDb.all_messages.filter((m) => m.sender_id !== id);
-
-    const removedThreadIds = new Set(
-      this.localDb.direct_threads
-        .filter((t) => t.sender_id === id || t.receiver_id === id)
-        .map((t) => t.id)
-    );
-    this.localDb.direct_threads = this.localDb.direct_threads.filter((t) => !removedThreadIds.has(t.id));
-    this.localDb.direct_messages = this.localDb.direct_messages.filter(
-      (m) => !removedThreadIds.has(m.thread_id) && m.sender_id !== id
-    );
-
     this.saveLocal();
     return true;
   }
@@ -286,16 +452,6 @@ export class DatabaseService {
     }
     return this.localDb.friend_requests.filter(
       (r) => r.sender_id === userId || r.receiver_id === userId
-    );
-  }
-
-  async areFriends(userA: string, userB: string): Promise<boolean> {
-    const requests = await this.getFriendRequestsForUser(userA);
-    return requests.some(
-      (r) =>
-        r.status === 'accepted' &&
-        ((r.sender_id === userA && r.receiver_id === userB) ||
-          (r.sender_id === userB && r.receiver_id === userA))
     );
   }
 
@@ -366,235 +522,113 @@ export class DatabaseService {
     return this.localDb.friend_requests[idx];
   }
 
-  // --- All Chat ---
-  async getAllMessages(): Promise<AllChatMessageRecord[]> {
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('all_messages')
-        .select('*')
-        .order('created_at', { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as AllChatMessageRecord[];
-    }
-    return [...this.localDb.all_messages].sort(
-      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-    );
-  }
-
-  async createAllMessage(senderId: string, content: string): Promise<AllChatMessageRecord> {
-    const record: AllChatMessageRecord = {
-      id: crypto.randomUUID(),
-      sender_id: senderId,
-      content,
-      created_at: new Date().toISOString(),
-    };
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('all_messages')
-        .insert(record)
-        .select()
-        .single();
-      if (error) throw error;
-      return data as AllChatMessageRecord;
-    }
-    this.localDb.all_messages.push(record);
-    this.saveLocal();
-    return record;
-  }
-
-  // --- Direct Personal Chat ---
-  async getDirectThreadsForUser(userId: string): Promise<DirectThreadRecord[]> {
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('direct_threads')
-        .select('*')
-        .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
-        .order('updated_at', { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as DirectThreadRecord[];
-    }
-    return this.localDb.direct_threads
-      .filter((t) => t.sender_id === userId || t.receiver_id === userId)
-      .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
-  }
-
-  async getDirectThreadBetween(userA: string, userB: string): Promise<DirectThreadRecord | null> {
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('direct_threads')
-        .select('*')
-        .or(
-          `and(sender_id.eq.${userA},receiver_id.eq.${userB}),and(sender_id.eq.${userB},receiver_id.eq.${userA})`
-        )
-        .maybeSingle();
-      if (error) throw error;
-      return (data as DirectThreadRecord) ?? null;
-    }
-    return (
-      this.localDb.direct_threads.find(
-        (t) =>
-          (t.sender_id === userA && t.receiver_id === userB) ||
-          (t.sender_id === userB && t.receiver_id === userA)
-      ) ?? null
-    );
-  }
-
-  async getDirectThreadById(threadId: string): Promise<DirectThreadRecord | null> {
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('direct_threads')
-        .select('*')
-        .eq('id', threadId)
-        .maybeSingle();
-      if (error) throw error;
-      return (data as DirectThreadRecord) ?? null;
-    }
-    return this.localDb.direct_threads.find((t) => t.id === threadId) ?? null;
-  }
-
-  async createDirectThread(
-    senderId: string,
-    receiverId: string,
-    status: DirectThreadStatus
-  ): Promise<DirectThreadRecord> {
-    const existing = await this.getDirectThreadBetween(senderId, receiverId);
-    if (existing) return existing;
-
-    const now = new Date().toISOString();
-    const record: DirectThreadRecord = {
-      id: crypto.randomUUID(),
-      sender_id: senderId,
-      receiver_id: receiverId,
-      status,
-      created_at: now,
-      updated_at: now,
-    };
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('direct_threads')
-        .insert(record)
-        .select()
-        .single();
-      if (error) throw error;
-      return data as DirectThreadRecord;
-    }
-    this.localDb.direct_threads.unshift(record);
-    this.saveLocal();
-    return record;
-  }
-
-  async updateDirectThreadStatus(
-    threadId: string,
-    status: DirectThreadStatus
-  ): Promise<DirectThreadRecord | null> {
-    const now = new Date().toISOString();
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('direct_threads')
-        .update({ status, updated_at: now })
-        .eq('id', threadId)
-        .select()
-        .maybeSingle();
-      if (error) throw error;
-      return (data as DirectThreadRecord) ?? null;
-    }
-    const idx = this.localDb.direct_threads.findIndex((t) => t.id === threadId);
-    if (idx === -1) return null;
-    this.localDb.direct_threads[idx].status = status;
-    this.localDb.direct_threads[idx].updated_at = now;
-    this.saveLocal();
-    return this.localDb.direct_threads[idx];
-  }
-
-  async getDirectMessages(threadId: string): Promise<DirectMessageRecord[]> {
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('direct_messages')
-        .select('*')
-        .eq('thread_id', threadId)
-        .order('created_at', { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as DirectMessageRecord[];
-    }
-    return this.localDb.direct_messages
-      .filter((m) => m.thread_id === threadId)
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  }
-
-  async createDirectMessage(
-    threadId: string,
-    senderId: string,
-    content: string
-  ): Promise<DirectMessageRecord> {
-    const now = new Date().toISOString();
-    const record: DirectMessageRecord = {
-      id: crypto.randomUUID(),
-      thread_id: threadId,
-      sender_id: senderId,
-      content,
-      created_at: now,
-    };
-    if (this.supabase) {
-      const { data, error } = await this.supabase
-        .from('direct_messages')
-        .insert(record)
-        .select()
-        .single();
-      if (error) throw error;
-      await this.supabase
-        .from('direct_threads')
-        .update({ updated_at: now })
-        .eq('id', threadId);
-      return data as DirectMessageRecord;
-    }
-    this.localDb.direct_messages.push(record);
-    const tIdx = this.localDb.direct_threads.findIndex((t) => t.id === threadId);
-    if (tIdx !== -1) {
-      this.localDb.direct_threads[tIdx].updated_at = now;
-    }
-    this.saveLocal();
-    return record;
-  }
-
   // --- Events ---
-  async getEvents(): Promise<EventItem[]> {
+  async getEvents(filters?: { category?: string; scope?: string }): Promise<EventItem[]> {
+    const category = filters?.category?.trim();
+    const scope = filters?.scope?.trim();
+
     if (this.supabase) {
-      const { data, error } = await this.supabase
+      let query = this.supabase
         .from('events')
         .select('*')
         .order('scraped_at', { ascending: false });
+
+      if (category && category !== 'All') {
+        query = query.ilike('category', category);
+      }
+      if (scope && scope !== 'All') {
+        query = query.ilike('scope', scope);
+      }
+
+      const { data, error } = await query;
       if (error) throw error;
-      return (data ?? []) as EventItem[];
+      const rows = (data ?? []) as EventItem[];
+      if (rows.length > 0) return rows;
+
+      // Only fall back to local cache if Supabase has no events at all,
+      // or if filtering for Competition before schema.sql constraint migration is applied.
+      const { count, error: countError } = await this.supabase
+        .from('events')
+        .select('id', { count: 'exact', head: true });
+      if (!countError && (count ?? 0) > 0 && category?.toLowerCase() !== 'competition') {
+        return [];
+      }
+      return this.filterLocalEvents(category, scope);
     }
-    return [...this.localDb.events];
+
+    return this.filterLocalEvents(category, scope);
   }
 
-  async upsertEvents(events: EventItem[]): Promise<void> {
-    if (!events.length) return;
-    if (this.supabase) {
-      const { error } = await this.supabase.from('events').upsert(events, { onConflict: 'id' });
-      if (error) throw error;
-      return;
-    }
-    const map = new Map(this.localDb.events.map((e) => [e.id, e]));
-    for (const ev of events) {
-      map.set(ev.id, ev);
-    }
-    this.localDb.events = Array.from(map.values());
-    this.saveLocal();
+  private filterLocalEvents(category?: string, scope?: string): EventItem[] {
+    return this.localDb.events.filter((e) => {
+      if (category && category !== 'All' && e.category.toLowerCase() !== category.toLowerCase()) {
+        return false;
+      }
+      if (scope && scope !== 'All' && e.scope.toLowerCase() !== scope.toLowerCase()) {
+        return false;
+      }
+      return true;
+    });
   }
 
-  async replaceEvents(events: EventItem[]): Promise<void> {
-    if (!events.length) return;
-    if (this.supabase) {
-      const { error: delError } = await this.supabase.from('events').delete().neq('id', '');
-      if (delError) throw delError;
-      const { error: insError } = await this.supabase.from('events').upsert(events, { onConflict: 'id' });
-      if (insError) throw insError;
-      return;
+  async replaceEvents(events: EventItem[]): Promise<{
+    syncedToSupabase: boolean;
+    savedCount: number;
+    warning?: string;
+  }> {
+    if (!events.length) {
+      return { syncedToSupabase: false, savedCount: 0 };
     }
-    this.localDb.events = [...events];
+
+    const deduped = Array.from(new Map(events.map((e) => [e.id, e])).values());
+    this.localDb.events = [...deduped];
+
+    if (this.supabase) {
+      const { error: insError } = await this.supabase
+        .from('events')
+        .upsert(deduped, { onConflict: 'id' });
+
+      if (insError) {
+        if ((insError as { code?: string }).code === '23514') {
+          const warning =
+            'Supabase events_category_check does not yet allow "Competition". Run server/schema.sql in Supabase SQL Editor.';
+          console.warn(`[DB] ${warning} Saving compatible categories to Supabase and keeping full list in cache.`);
+
+          // Still persist Hackathon, Bootcamp, and Scholarship rows to Supabase
+          const compatible = deduped.filter((e) => e.category !== 'Competition');
+          if (compatible.length > 0) {
+            await this.supabase.from('events').upsert(compatible, { onConflict: 'id' });
+          }
+          this.saveLocal();
+          return {
+            syncedToSupabase: false,
+            savedCount: compatible.length,
+            warning,
+          };
+        }
+        throw insError;
+      }
+
+      // Remove stale events that are no longer in the latest verified scrape
+      const activeIds = deduped.map((e) => e.id);
+      const { data: existingRows, error: listError } = await this.supabase
+        .from('events')
+        .select('id');
+      if (!listError && existingRows) {
+        const staleIds = existingRows
+          .map((r: { id: string }) => r.id)
+          .filter((id) => !activeIds.includes(id));
+        if (staleIds.length > 0) {
+          await this.supabase.from('events').delete().in('id', staleIds);
+        }
+      }
+
+      this.saveLocal();
+      return { syncedToSupabase: true, savedCount: deduped.length };
+    }
+
     this.saveLocal();
+    return { syncedToSupabase: false, savedCount: deduped.length };
   }
 }
 

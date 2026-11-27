@@ -1,15 +1,35 @@
 import {
-  AllChatMessage,
   BuddyProfile,
   College,
-  DirectMessage,
-  DirectThreadStatus,
-  DirectThreadSummary,
   EventNewsItem,
   FriendRequestItem,
+  SupabaseAuthUser,
 } from './types';
 
 const API_BASE = '/api';
+
+export async function fetchAuthConfig(): Promise<{ supabaseConfigured: boolean }> {
+  const res = await fetch(`${API_BASE}/auth/config`);
+  if (!res.ok) return { supabaseConfigured: false };
+  return res.json();
+}
+
+export async function syncSupabaseSession(accessToken: string): Promise<{
+  authUser: SupabaseAuthUser;
+  profile: BuddyProfile | null;
+}> {
+  const res = await fetch(`${API_BASE}/auth/supabase-sync`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ access_token: accessToken }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Gagal sinkronisasi sesi Supabase');
+  return data;
+}
 
 export async function fetchCampuses(): Promise<{
   colleges: College[];
@@ -39,21 +59,64 @@ export async function fetchProfiles(params: {
   return data.profiles;
 }
 
-export async function createProfile(payload: {
-  name: string;
-  college: College;
-  major: string;
-  description?: string;
-  whatsapp: string;
-  instagram: string;
-}): Promise<BuddyProfile> {
-  const res = await fetch(`${API_BASE}/profiles`, {
+export async function loginWithPassword(email: string, password: string): Promise<BuddyProfile> {
+  const res = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Email Gmail atau password salah');
+  return data.profile;
+}
+
+export async function createProfile(
+  payload: {
+    name: string;
+    college: College;
+    major: string;
+    description?: string;
+    whatsapp: string;
+    instagram: string;
+    email?: string;
+    password?: string;
+    auth_user_id?: string;
+  },
+  accessToken?: string | null
+): Promise<BuddyProfile> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  const res = await fetch(`${API_BASE}/profiles`, {
+    method: 'POST',
+    headers,
     body: JSON.stringify(payload),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to create profile');
+  return data.profile;
+}
+
+export async function updateProfile(
+  profileId: string,
+  updates: {
+    name?: string;
+    college?: College;
+    major?: string;
+    description?: string;
+    whatsapp?: string;
+    instagram?: string;
+    email?: string;
+  }
+): Promise<BuddyProfile> {
+  const res = await fetch(`${API_BASE}/profiles/${profileId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'x-user-id': profileId },
+    body: JSON.stringify(updates),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to update profile');
   return data.profile;
 }
 
@@ -105,88 +168,6 @@ export async function respondFriendRequest(
   }
 }
 
-// --- All Chat ---
-export async function fetchAllMessages(): Promise<AllChatMessage[]> {
-  const res = await fetch(`${API_BASE}/chat/all`);
-  if (!res.ok) throw new Error('Failed to load all-chat messages');
-  const data = await res.json();
-  return data.messages;
-}
-
-export async function sendAllMessage(senderId: string, content: string): Promise<AllChatMessage> {
-  const res = await fetch(`${API_BASE}/chat/all`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-user-id': senderId },
-    body: JSON.stringify({ content }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Failed to send message');
-  return data.message;
-}
-
-// --- Personal DM Chat ---
-export async function fetchDirectThreads(viewerId: string): Promise<DirectThreadSummary[]> {
-  const res = await fetch(`${API_BASE}/chat/direct`, {
-    headers: { 'x-user-id': viewerId },
-  });
-  if (!res.ok) throw new Error('Failed to load direct threads');
-  const data = await res.json();
-  return data.threads;
-}
-
-export async function fetchDirectMessages(
-  viewerId: string,
-  partnerId: string
-): Promise<{
-  thread: {
-    id: string | null;
-    partner_id: string;
-    is_friend: boolean;
-    status: DirectThreadStatus;
-    direction: 'incoming' | 'outgoing';
-    requires_acceptance: boolean;
-  };
-  messages: DirectMessage[];
-}> {
-  const res = await fetch(`${API_BASE}/chat/direct/${partnerId}/messages`, {
-    headers: { 'x-user-id': viewerId },
-  });
-  if (!res.ok) throw new Error('Failed to load direct messages');
-  return res.json();
-}
-
-export async function sendDirectMessage(
-  senderId: string,
-  partnerId: string,
-  content: string
-): Promise<{ message: DirectMessage }> {
-  const res = await fetch(`${API_BASE}/chat/direct/${partnerId}/messages`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-user-id': senderId },
-    body: JSON.stringify({ content }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Failed to send direct message');
-  return data;
-}
-
-export async function respondDirectThread(
-  viewerId: string,
-  threadId: string,
-  status: 'accepted' | 'declined'
-): Promise<void> {
-  const res = await fetch(`${API_BASE}/chat/direct/${threadId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'x-user-id': viewerId },
-    body: JSON.stringify({ status }),
-  });
-  if (!res.ok) {
-    const data = await res.json();
-    throw new Error(data.error || 'Failed to update message request');
-  }
-}
-
-// --- Events ---
 export async function fetchEvents(category?: string, scope?: string): Promise<EventNewsItem[]> {
   const search = new URLSearchParams();
   if (category && category !== 'All') search.set('category', category);

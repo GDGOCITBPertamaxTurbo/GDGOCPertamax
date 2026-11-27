@@ -1,55 +1,59 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Bell,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Compass,
-  Globe,
+  Edit3,
+  ExternalLink,
   Home,
   Lock,
-  MessageSquare,
+  LogOut,
+  Mail,
   Plus,
   RefreshCw,
   Search,
-  Send,
   Trash2,
   Unlock,
   User,
   UserPlus,
-  ExternalLink,
+  Users,
   X,
 } from 'lucide-react';
 import {
   createProfile,
   deleteProfile,
-  fetchAllMessages,
   fetchCampuses,
-  fetchDirectMessages,
-  fetchDirectThreads,
   fetchEvents,
   fetchFriendRequests,
   fetchProfiles,
-  respondDirectThread,
+  loginWithPassword,
   respondFriendRequest,
-  sendAllMessage,
-  sendDirectMessage,
   sendFriendRequest,
+  syncSupabaseSession,
   triggerScrape,
+  updateProfile,
 } from './api';
 import {
-  AllChatMessage,
+  isSupabaseAuthEnabled,
+  signInWithGoogleOAuth,
+  signInWithSupabasePassword,
+  signOutSupabase,
+  signUpWithSupabaseEmail,
+  supabase,
+} from './lib/supabase';
+import {
   BuddyProfile,
   College,
-  DirectMessage,
-  DirectThreadStatus,
-  DirectThreadSummary,
   EventNewsItem,
   FriendRequestItem,
+  SupabaseAuthUser,
 } from './types';
 
-type Tab = 'buddies' | 'chat' | 'news' | 'requests' | 'profile';
-type ChatMode = 'all' | 'direct';
+type Tab = 'buddies' | 'news' | 'requests' | 'profile';
 type ScopeFilter = 'All' | 'National' | 'International';
 
 function initials(name: string): string {
@@ -61,15 +65,55 @@ function initials(name: string): string {
     .join('');
 }
 
-function formatChatTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+function sanitizeDigitsOnly(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+function formatWhatsAppPreview(rawDigits: string): string {
+  const digits = sanitizeDigitsOnly(rawDigits);
+  if (!digits) return '';
+  let local = digits;
+  if (digits.startsWith('0')) {
+    local = digits.slice(1);
+  } else if (digits.startsWith('62')) {
+    local = digits.slice(2);
+  }
+  if (!local) return '+62-';
+  const p1 = local.slice(0, 3);
+  const p2 = local.slice(3, 7);
+  const p3 = local.slice(7);
+  return p3 ? `+62-${p1}-${p2}-${p3}` : p2 ? `+62-${p1}-${p2}` : `+62-${p1}`;
+}
+
+function unformatWhatsAppToDigits(formatted: string): string {
+  const digits = sanitizeDigitsOnly(formatted);
+  if (!digits) return '';
+  if (digits.startsWith('62')) return `0${digits.slice(2)}`;
+  return digits;
+}
+
+function GoogleMark() {
+
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  );
 }
 
 export default function App() {
@@ -81,10 +125,28 @@ export default function App() {
 
   const [allProfiles, setAllProfiles] = useState<BuddyProfile[]>([]);
   const [switcherList, setSwitcherList] = useState<BuddyProfile[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string>('');
+  const [activeProfile, setActiveProfile] = useState<BuddyProfile | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('ruang_antara_uid') || '';
+    } catch {
+      return '';
+    }
+  });
   const [requests, setRequests] = useState<FriendRequestItem[]>([]);
 
-  // Top-right Switch Account dropdown
+  // Auth Gate & Login/Sign-Up state (Gmail + Password & Supabase Auth)
+  const [gateTab, setGateTab] = useState<'login' | 'signup'>('login');
+  const [authUser, setAuthUser] = useState<SupabaseAuthUser | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+  const [loginEmail, setLoginEmail] = useState<string>('');
+  const [loginPassword, setLoginPassword] = useState<string>('');
+  const [authLoading, setAuthLoading] = useState<boolean>(false);
+  const [authMessage, setAuthMessage] = useState<string>('');
+  const [authError, setAuthError] = useState<string>('');
+
+  // Top-right Account dropdown
   const [showAccountMenu, setShowAccountMenu] = useState<boolean>(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -92,26 +154,6 @@ export default function App() {
   const [filterCollege, setFilterCollege] = useState<string>('');
   const [filterMajor, setFilterMajor] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
-
-  // Chat state (All Chat + Personal DM)
-  const [chatMode, setChatMode] = useState<ChatMode>('all');
-  const [allMessages, setAllMessages] = useState<AllChatMessage[]>([]);
-  const [allChatInput, setAllChatInput] = useState<string>('');
-  const [sendingAllChat, setSendingAllChat] = useState<boolean>(false);
-
-  const [dmThreads, setDmThreads] = useState<DirectThreadSummary[]>([]);
-  const [activeDmPartnerId, setActiveDmPartnerId] = useState<string>('');
-  const [dmMessages, setDmMessages] = useState<DirectMessage[]>([]);
-  const [dmThreadMeta, setDmThreadMeta] = useState<{
-    id: string | null;
-    is_friend: boolean;
-    status: DirectThreadStatus;
-    direction: 'incoming' | 'outgoing';
-    requires_acceptance: boolean;
-  } | null>(null);
-  const [dmInput, setDmInput] = useState<string>('');
-  const [dmError, setDmError] = useState<string>('');
-  const [sendingDm, setSendingDm] = useState<boolean>(false);
 
   // Event News state
   const [events, setEvents] = useState<EventNewsItem[]>([]);
@@ -121,9 +163,11 @@ export default function App() {
   const [scraping, setScraping] = useState<boolean>(false);
   const [scrapeInfo, setScrapeInfo] = useState<string>('');
 
-  // Biodata Modal state
+  // Create Account / Onboarding Biodata Modal state
   const [showBiodataModal, setShowBiodataModal] = useState<boolean>(false);
   const [formName, setFormName] = useState('');
+  const [formEmail, setFormEmail] = useState('');
+  const [formPassword, setFormPassword] = useState('');
   const [formCollege, setFormCollege] = useState<College | ''>('');
   const [formMajor, setFormMajor] = useState('');
   const [formDesc, setFormDesc] = useState('');
@@ -131,6 +175,18 @@ export default function App() {
   const [formInstagram, setFormInstagram] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Edit Profile Modal state
+  const [showEditModal, setShowEditModal] = useState<boolean>(false);
+  const [editName, setEditName] = useState('');
+  const [editCollege, setEditCollege] = useState<College | ''>('');
+  const [editMajor, setEditMajor] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editWhatsapp, setEditWhatsapp] = useState('');
+  const [editInstagram, setEditInstagram] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editError, setEditError] = useState('');
+  const [editSubmitting, setEditSubmitting] = useState(false);
 
   // Delete Account confirmation modal
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
@@ -144,7 +200,8 @@ export default function App() {
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+  
+  return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   useEffect(() => {
@@ -171,19 +228,83 @@ export default function App() {
     [filterCollege, filterMajor, searchQuery]
   );
 
-  // Initial boot
+  // Sync Supabase Auth session (Google / Gmail) with Ruang Antara profiles
+  const handleSupabaseAccessToken = useCallback(async (accessToken: string) => {
+    try {
+      const synced = await syncSupabaseSession(accessToken);
+      setAuthUser(synced.authUser);
+      setAuthToken(accessToken);
+      if (synced.profile) {
+        setActiveProfile(synced.profile);
+        setCurrentUserId(synced.profile.id);
+        setShowAuthModal(false);
+        const fresh = await fetchProfiles({ viewerId: synced.profile.id });
+        setSwitcherList(fresh);
+        setAllProfiles(fresh);
+      } else {
+        // Verified Supabase user without campus profile yet -> switch Auth Gate to Sign Up
+        setFormName(synced.authUser.name || '');
+        setFormEmail(synced.authUser.email || '');
+        setShowAuthModal(false);
+        setGateTab('signup');
+        setFormError(
+          `Gmail ${synced.authUser.email} terverifikasi! Lengkapi data kampus di bawah untuk masuk.`
+        );
+      }
+    } catch (err) {
+      setAuthUser(null);
+      setAuthToken(null);
+      setAuthError(
+        err instanceof Error ? err.message : 'Gagal menyinkronkan sesi login Supabase.'
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.access_token) {
+        handleSupabaseAccessToken(data.session.access_token);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.access_token) {
+        handleSupabaseAccessToken(session.access_token);
+      } else {
+        setAuthUser(null);
+        setAuthToken(null);
+      }
+    });
+
+  
+  return () => listener.subscription.unsubscribe();
+  }, [handleSupabaseAccessToken]);
+
+  // Initial profiles load (no auto-login; user must authenticate first)
   useEffect(() => {
     fetchProfiles({}).then((profs) => {
       setAllProfiles(profs);
       setSwitcherList(profs);
-      if (profs.length > 0 && !currentUserId) {
-        setCurrentUserId(profs[0].id);
+      if (currentUserId && !profs.some((p) => p.id === currentUserId)) {
+        setCurrentUserId('');
+        try {
+          localStorage.removeItem('ruang_antara_uid');
+        } catch {
+          // ignore
+        }
       }
     });
   }, []);
 
   useEffect(() => {
     if (currentUserId) {
+      try {
+        localStorage.setItem('ruang_antara_uid', currentUserId);
+      } catch {
+        // ignore
+      }
       loadProfilesAndRequests(currentUserId);
       fetchProfiles({ viewerId: currentUserId }).then(setSwitcherList);
     } else {
@@ -195,50 +316,12 @@ export default function App() {
     fetchEvents(eventCategory, eventScope).then(setEvents);
   }, [eventCategory, eventScope]);
 
-  // Load All Chat & DM threads
-  const loadChatData = useCallback(async () => {
-    if (!currentUserId) return;
-    const [allMsgs, threads] = await Promise.all([
-      fetchAllMessages(),
-      fetchDirectThreads(currentUserId),
-    ]);
-    setAllMessages(allMsgs);
-    setDmThreads(threads);
-
-    if (activeDmPartnerId) {
-      try {
-        const res = await fetchDirectMessages(currentUserId, activeDmPartnerId);
-        setDmThreadMeta(res.thread);
-        setDmMessages(res.messages);
-      } catch {
-        setActiveDmPartnerId('');
-        setDmThreadMeta(null);
-        setDmMessages([]);
-      }
-    }
-  }, [currentUserId, activeDmPartnerId]);
-
-  useEffect(() => {
-    if (currentUserId) {
-      loadChatData();
-    }
-  }, [currentUserId, loadChatData]);
-
-  // Light polling while user is in Chat tab
-  useEffect(() => {
-    if (activeTab !== 'chat' || !currentUserId) return;
-    const timer = setInterval(() => {
-      loadChatData();
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [activeTab, currentUserId, loadChatData]);
-
   const currentUser = useMemo(
     () =>
       switcherList.find((p) => p.id === currentUserId) ??
       allProfiles.find((p) => p.id === currentUserId) ??
-      null,
-    [switcherList, allProfiles, currentUserId]
+      (activeProfile?.id === currentUserId ? activeProfile : null),
+    [switcherList, allProfiles, activeProfile, currentUserId]
   );
 
   const pendingIncomingCount = useMemo(
@@ -246,24 +329,9 @@ export default function App() {
     [requests]
   );
 
-  const pendingDmRequestCount = useMemo(
-    () => dmThreads.filter((t) => t.requires_acceptance).length,
-    [dmThreads]
-  );
-
   const visibleBuddies = useMemo(
     () => allProfiles.filter((p) => p.id !== currentUserId),
     [allProfiles, currentUserId]
-  );
-
-  const otherAccounts = useMemo(
-    () => switcherList.filter((p) => p.id !== currentUserId),
-    [switcherList, currentUserId]
-  );
-
-  const activeDmPartner = useMemo(
-    () => otherAccounts.find((p) => p.id === activeDmPartnerId) ?? null,
-    [otherAccounts, activeDmPartnerId]
   );
 
   const availableFilterMajors = filterCollege
@@ -271,6 +339,7 @@ export default function App() {
     : [];
 
   const availableFormMajors = formCollege ? majorsByCollege[formCollege] ?? [] : [];
+  const availableEditMajors = editCollege ? majorsByCollege[editCollege] ?? [] : [];
 
   async function handleSendRequest(receiverId: string) {
     if (!currentUserId) return;
@@ -281,55 +350,98 @@ export default function App() {
   async function handleRespondRequest(requestId: string, status: 'accepted' | 'declined') {
     if (!currentUserId) return;
     await respondFriendRequest(currentUserId, requestId, status);
-    await Promise.all([loadProfilesAndRequests(currentUserId), loadChatData()]);
+    await loadProfilesAndRequests(currentUserId);
   }
 
-  function handleOpenDmWith(partnerId: string) {
-    setActiveDmPartnerId(partnerId);
-    setChatMode('direct');
-    setActiveTab('chat');
-    setDmError('');
-  }
-
-  async function handleSendAllChat(e: React.FormEvent) {
-    e.preventDefault();
-    if (!currentUserId || !allChatInput.trim()) return;
-    setSendingAllChat(true);
+  async function handleGoogleLogin() {
+    setAuthError('');
+    setAuthMessage('');
+    setAuthLoading(true);
     try {
-      await sendAllMessage(currentUserId, allChatInput.trim());
-      setAllChatInput('');
-      await loadChatData();
-    } finally {
-      setSendingAllChat(false);
-    }
-  }
-
-  async function handleSendDm(e: React.FormEvent) {
-    e.preventDefault();
-    if (!currentUserId || !activeDmPartnerId || !dmInput.trim()) return;
-    setSendingDm(true);
-    setDmError('');
-    try {
-      await sendDirectMessage(currentUserId, activeDmPartnerId, dmInput.trim());
-      setDmInput('');
-      await loadChatData();
+      await signInWithGoogleOAuth();
     } catch (err) {
-      setDmError(err instanceof Error ? err.message : 'Gagal mengirim pesan');
-    } finally {
-      setSendingDm(false);
+      setAuthError(err instanceof Error ? err.message : 'Gagal memulai login Google');
+      setAuthLoading(false);
     }
   }
 
-  async function handleRespondDmRequest(threadId: string, status: 'accepted' | 'declined') {
-    if (!currentUserId) return;
-    setDmError('');
-    await respondDirectThread(currentUserId, threadId, status);
-    await loadChatData();
+  async function handlePasswordLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    setAuthMessage('');
+    const normalized = loginEmail.trim().toLowerCase();
+    if (!normalized || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(normalized)) {
+      setAuthError('Masukkan alamat Gmail yang valid (@gmail.com).');
+      return;
+    }
+    if (!loginPassword) {
+      setAuthError('Password wajib diisi.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      if (isSupabaseAuthEnabled) {
+        try {
+          const authData = await signInWithSupabasePassword(normalized, loginPassword);
+          if (authData.session?.access_token) {
+            await handleSupabaseAccessToken(authData.session.access_token);
+            setShowAuthModal(false);
+            setLoginEmail('');
+            setLoginPassword('');
+            return;
+          }
+        } catch (supaErr) {
+          const msg = supaErr instanceof Error ? supaErr.message : '';
+          if (msg.toLowerCase().includes('diverifikasi')) {
+            throw supaErr;
+          }
+          // Fall back to backend password check for accounts created without Supabase Auth client
+        }
+      }
+
+      const loggedIn = await loginWithPassword(normalized, loginPassword);
+      setActiveProfile(loggedIn);
+      setCurrentUserId(loggedIn.id);
+      setShowAuthModal(false);
+      setLoginEmail('');
+      setLoginPassword('');
+      const fresh = await fetchProfiles({ viewerId: loggedIn.id });
+      setSwitcherList(fresh);
+      setAllProfiles(fresh);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Email Gmail atau password salah');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleSignOut() {
+    await signOutSupabase();
+    try {
+      localStorage.removeItem('ruang_antara_uid');
+    } catch {
+      // ignore
+    }
+    setActiveProfile(null);
+    setCurrentUserId('');
+    setAuthUser(null);
+    setAuthToken(null);
+    setShowAccountMenu(false);
+    setGateTab('login');
   }
 
   async function handleCreateBiodata(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
+    const effectiveEmail = (authUser?.email || formEmail).trim().toLowerCase();
+    if (!effectiveEmail || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(effectiveEmail)) {
+      setFormError('Wajib menggunakan alamat Gmail yang valid (@gmail.com).');
+      return;
+    }
+    if (!authToken && formPassword.length < 6) {
+      setFormError('Password minimal 6 karakter.');
+      return;
+    }
     if (!formCollege) {
       setFormError('Pilih kampus terlebih dahulu.');
       return;
@@ -340,22 +452,57 @@ export default function App() {
     }
     setSubmitting(true);
     try {
-      const created = await createProfile({
-        name: formName,
-        college: formCollege,
-        major: formMajor,
-        description: formDesc,
-        whatsapp: formWhatsapp,
-        instagram: formInstagram,
-      });
-      setCurrentUserId(created.id);
+      let activeToken = authToken;
+      let supabaseAuthUserId: string | undefined = authUser?.id;
+      let requiresEmailVerification = false;
+
+      if (isSupabaseAuthEnabled && !activeToken) {
+        const signUpRes = await signUpWithSupabaseEmail(effectiveEmail, formPassword, formName);
+        supabaseAuthUserId = signUpRes.user?.id;
+        if (signUpRes.session?.access_token) {
+          activeToken = signUpRes.session.access_token;
+          setAuthToken(activeToken);
+        } else {
+          requiresEmailVerification = true;
+        }
+      }
+
+      const created = await createProfile(
+        {
+          name: formName,
+          college: formCollege,
+          major: formMajor,
+          description: formDesc,
+          whatsapp: formWhatsapp,
+          instagram: formInstagram,
+          email: effectiveEmail,
+          password: formPassword || undefined,
+          auth_user_id: supabaseAuthUserId,
+        },
+        activeToken
+      );
+
       setShowBiodataModal(false);
       setFormName('');
+      setFormEmail('');
+      setFormPassword('');
       setFormCollege('');
       setFormMajor('');
       setFormDesc('');
       setFormWhatsapp('');
       setFormInstagram('');
+
+      if (requiresEmailVerification) {
+        setLoginEmail(effectiveEmail);
+        setAuthMessage(
+          `Akun terdaftar! Silakan buka kotak masuk ${effectiveEmail} untuk verifikasi Gmail lewat Supabase, lalu Log In di bawah.`
+        );
+        setGateTab('login');
+        return;
+      }
+
+      setActiveProfile(created);
+      setCurrentUserId(created.id);
       const fresh = await fetchProfiles({ viewerId: created.id });
       setSwitcherList(fresh);
       setAllProfiles(fresh);
@@ -366,6 +513,62 @@ export default function App() {
     }
   }
 
+  function openEditModal() {
+    if (!currentUser) return;
+    setEditName(currentUser.name);
+    setEditCollege(currentUser.college);
+    setEditMajor(currentUser.major);
+    setEditDesc(
+      currentUser.description === 'this user doesnt have any description yet'
+        ? ''
+        : currentUser.description
+    );
+    setEditWhatsapp(unformatWhatsAppToDigits(currentUser.whatsapp ?? ''));
+    setEditInstagram(currentUser.instagram ?? '');
+    setEditEmail(currentUser.email ?? '');
+    setEditError('');
+    setShowEditModal(true);
+  }
+
+  async function handleEditProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentUserId) return;
+    setEditError('');
+    if (!editName.trim()) {
+      setEditError('Nama lengkap tidak boleh kosong.');
+      return;
+    }
+    const normalizedEditEmail = editEmail.trim().toLowerCase();
+    if (!normalizedEditEmail || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(normalizedEditEmail)) {
+      setEditError('Setiap akun mahasiswa wajib memiliki alamat Gmail yang valid (@gmail.com).');
+      return;
+    }
+    if (!editCollege || !editMajor) {
+      setEditError('Pilih kampus dan jurusan terlebih dahulu.');
+      return;
+    }
+    setEditSubmitting(true);
+    try {
+      await updateProfile(currentUserId, {
+        name: editName.trim(),
+        college: editCollege,
+        major: editMajor,
+        description: editDesc.trim(),
+        whatsapp: editWhatsapp.trim(),
+        instagram: editInstagram.trim(),
+        email: normalizedEditEmail,
+      });
+      setShowEditModal(false);
+      const fresh = await fetchProfiles({ viewerId: currentUserId });
+      setSwitcherList(fresh);
+      setAllProfiles(fresh);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Gagal memperbarui profil');
+    } finally {
+      setEditSubmitting(false);
+    }
+  }
+
   async function handleDeleteCurrentAccount() {
     if (!currentUserId) return;
     setDeletingAccount(true);
@@ -373,19 +576,24 @@ export default function App() {
     try {
       const deletedId = currentUserId;
       await deleteProfile(deletedId);
+      if (authUser && currentUser?.email === authUser.email) {
+        await signOutSupabase();
+        setAuthUser(null);
+        setAuthToken(null);
+      }
       const remaining = await fetchProfiles({});
       setSwitcherList(remaining);
       setAllProfiles(remaining);
-      setActiveDmPartnerId('');
-      setDmThreadMeta(null);
-      setDmMessages([]);
       setShowDeleteModal(false);
-      if (remaining.length > 0) {
-        setCurrentUserId(remaining[0].id);
-        setActiveTab('buddies');
-      } else {
-        setCurrentUserId('');
+      try {
+        localStorage.removeItem('ruang_antara_uid');
+      } catch {
+        // ignore
       }
+      setActiveProfile(null);
+      setCurrentUserId('');
+      setActiveTab('buddies');
+      setGateTab('login');
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Gagal menghapus akun');
     } finally {
@@ -399,7 +607,7 @@ export default function App() {
     try {
       const res = await triggerScrape();
       setScrapeInfo(
-        `Berhasil memperbarui ${res.totalEvents} info event (${res.liveScrapedCount} hasil scraping langsung).`
+        `Diperbarui: ${res.totalEvents} agenda (${res.liveScrapedCount} diambil langsung dari portal).`
       );
       const filtered = res.events.filter((e) => {
         if (eventCategory !== 'All' && e.category !== eventCategory) return false;
@@ -408,157 +616,363 @@ export default function App() {
       });
       setEvents(filtered);
     } catch {
-      setScrapeInfo('Scraping gagal, menampilkan daftar tersimpan.');
+      setScrapeInfo('Gagal mengambil data terbaru, menampilkan daftar tersimpan.');
     } finally {
       setScraping(false);
     }
   }
 
+
+  // Auth Gate: require Log In or Sign Up before entering the core website
+  if (!currentUser) {
+    return (
+      <div className="auth-gate-shell">
+        <div className="auth-gate-card">
+          <div className="auth-gate-brand">
+            <div className="brand-mark">RA</div>
+            <div>
+              <h1 className="auth-gate-title">Ruang Antara</h1>
+              <p className="auth-gate-sub">
+                Kolaborasi Belajar &amp; Info Lomba Lintas Kampus
+              </p>
+            </div>
+          </div>
+
+          <div className="auth-mode-tabs">
+            <button
+              type="button"
+              className={`auth-mode-tab ${gateTab === 'login' ? 'active' : ''}`}
+              onClick={() => {
+                setGateTab('login');
+                setAuthError('');
+                setFormError('');
+              }}
+            >
+              Log In (Masuk)
+            </button>
+            <button
+              type="button"
+              className={`auth-mode-tab ${gateTab === 'signup' ? 'active' : ''}`}
+              onClick={() => {
+                setGateTab('signup');
+                setAuthError('');
+                setAuthMessage('');
+                setFormError('');
+              }}
+            >
+              Sign Up (Daftar)
+            </button>
+          </div>
+
+          {gateTab === 'login' && (
+            <>
+              {authError && <div className="error-banner">{authError}</div>}
+              {authMessage && <div className="info-banner">{authMessage}</div>}
+
+              <form onSubmit={handlePasswordLogin}>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="gate-login-gmail">
+                    Email Gmail Terverifikasi
+                  </label>
+                  <input
+                    id="gate-login-gmail"
+                    type="email"
+                    className="form-control"
+                    required
+                    placeholder="nama.kamu@gmail.com"
+                    value={loginEmail}
+                    disabled={authLoading}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="gate-login-password">
+                    Password
+                  </label>
+                  <input
+                    id="gate-login-password"
+                    type="password"
+                    className="form-control"
+                    required
+                    placeholder="Masukkan password akunmu"
+                    value={loginPassword}
+                    disabled={authLoading}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  style={{ width: '100%', padding: '11px 16px', marginTop: 4 }}
+                  disabled={authLoading || !loginEmail.trim() || !loginPassword}
+                >
+                  {authLoading ? 'Memverifikasi...' : 'Log In ke Ruang Antara'}
+                </button>
+              </form>
+
+              {isSupabaseAuthEnabled && (
+                <>
+                  <div className="or-divider">
+                    <span>atau masuk dengan Google</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-google btn-google-lg"
+                    disabled={authLoading}
+                    onClick={handleGoogleLogin}
+                  >
+                    <GoogleMark />
+                    <span>Lanjutkan dengan Akun Google (Gmail)</span>
+                  </button>
+                </>
+              )}
+            </>
+          )}
+
+          {gateTab === 'signup' && (
+            <>
+              {formError && <div className="error-banner">{formError}</div>}
+
+              <form onSubmit={handleCreateBiodata}>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="gate-name">
+                    Nama Lengkap
+                  </label>
+                  <input
+                    id="gate-name"
+                    className="form-control"
+                    type="text"
+                    required
+                    placeholder="cth. Sarah Wijaya"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label" htmlFor="gate-email">
+                      Email Gmail
+                    </label>
+                    <input
+                      id="gate-email"
+                      className="form-control"
+                      type="email"
+                      required
+                      placeholder="nama@gmail.com"
+                      disabled={Boolean(authUser?.email)}
+                      value={authUser?.email || formEmail}
+                      onChange={(e) => setFormEmail(e.target.value)}
+                    />
+                  </div>
+                  {!authToken && (
+                    <div className="form-group" style={{ flex: 1 }}>
+                      <label className="form-label" htmlFor="gate-password">
+                        Password <span className="form-optional">(Min. 6)</span>
+                      </label>
+                      <input
+                        id="gate-password"
+                        className="form-control"
+                        type="password"
+                        required
+                        minLength={6}
+                        placeholder="Minimal 6 karakter"
+                        value={formPassword}
+                        onChange={(e) => setFormPassword(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label" htmlFor="gate-college">
+                      Asal Kampus
+                    </label>
+                    <select
+                      id="gate-college"
+                      className="form-control"
+                      required
+                      value={formCollege}
+                      onChange={(e) => {
+                        setFormCollege(e.target.value as College | '');
+                        setFormMajor('');
+                      }}
+                    >
+                      <option value="">— Pilih kampus —</option>
+                      {colleges.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label" htmlFor="gate-major">
+                      Jurusan
+                    </label>
+                    <select
+                      id="gate-major"
+                      className="form-control"
+                      required
+                      disabled={!formCollege}
+                      value={formMajor}
+                      onChange={(e) => setFormMajor(e.target.value)}
+                    >
+                      <option value="">
+                        {formCollege ? '— Pilih jurusan —' : '— Pilih kampus dulu —'}
+                      </option>
+                      {availableFormMajors.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="gate-desc">
+                    Deskripsi <span className="form-optional">(Opsional)</span>
+                  </label>
+                  <textarea
+                    id="gate-desc"
+                    className="form-control"
+                    rows={2}
+                    placeholder="Keahlian, topik belajar, atau karaktermu (opsional)..."
+                    value={formDesc}
+                    onChange={(e) => setFormDesc(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-row">
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label" htmlFor="gate-wa">
+                      WhatsApp <span className="form-optional">(Angka saja)</span>
+                    </label>
+                    <input
+                      id="gate-wa"
+                      className="form-control"
+                      type="tel"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      placeholder="089234567890"
+                      value={formWhatsapp}
+                      onChange={(e) => setFormWhatsapp(sanitizeDigitsOnly(e.target.value))}
+                    />
+                    {formWhatsapp && (
+                      <div className="wa-preview-tag">
+                        Format: <strong>{formatWhatsAppPreview(formWhatsapp)}</strong>
+                      </div>
+                    )}
+                  </div>
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label" htmlFor="gate-ig">
+                      Instagram <span className="form-optional">(Privat)</span>
+                    </label>
+                    <input
+                      id="gate-ig"
+                      className="form-control"
+                      type="text"
+                      placeholder="@username"
+                      value={formInstagram}
+                      onChange={(e) => setFormInstagram(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={submitting}
+                  style={{ width: '100%', padding: '11px 16px', marginTop: 4 }}
+                >
+                  {submitting ? 'Mendaftarkan...' : 'Sign Up & Masuk ke Ruang Antara'}
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
-      {/* Top Header */}
+      {/* Minimal Architectural Header — strictly clean, zero inline nav tabs */}
       <header className="top-header">
         <div className="header-inner">
           <div className="brand-wrap">
             <div className="brand-mark">RA</div>
             <div>
               <div className="brand-name">Ruang Antara</div>
-              <div className="brand-sub">Kolaborasi &amp; Info Lomba Lintas Kampus</div>
+              <div className="brand-sub">Direktori Belajar &amp; Lomba Lintas Kampus</div>
             </div>
           </div>
 
-          <nav className="desktop-nav" aria-label="Desktop Navigation">
-            <button
-              className={`desktop-nav-btn ${activeTab === 'buddies' ? 'active' : ''}`}
-              onClick={() => setActiveTab('buddies')}
-            >
-              <Home size={15} /> Buddies
-            </button>
-            <button
-              className={`desktop-nav-btn ${activeTab === 'chat' ? 'active' : ''}`}
-              onClick={() => setActiveTab('chat')}
-            >
-              <MessageSquare size={15} /> Chat
-              {pendingDmRequestCount > 0 && (
-                <span className="inline-badge">{pendingDmRequestCount}</span>
-              )}
-            </button>
-            <button
-              className={`desktop-nav-btn ${activeTab === 'news' ? 'active' : ''}`}
-              onClick={() => setActiveTab('news')}
-            >
-              <Compass size={15} /> Lomba &amp; Event
-            </button>
-            <button
-              className={`desktop-nav-btn ${activeTab === 'requests' ? 'active' : ''}`}
-              onClick={() => setActiveTab('requests')}
-            >
-              <Bell size={15} /> Requests
-              {pendingIncomingCount > 0 && (
-                <span className="inline-badge">{pendingIncomingCount}</span>
-              )}
-            </button>
-            <button
-              className={`desktop-nav-btn ${activeTab === 'profile' ? 'active' : ''}`}
-              onClick={() => setActiveTab('profile')}
-            >
-              <User size={15} /> Profil
-            </button>
-          </nav>
-
-          {/* Switch Account & Auth Menu (Top Right) */}
-          <div className="account-menu-wrap" ref={accountMenuRef}>
-            <button
-              type="button"
-              className="account-pill"
-              aria-label="Switch Account or Login"
-              aria-expanded={showAccountMenu}
-              onClick={() => setShowAccountMenu((prev) => !prev)}
-            >
-              <div
-                className="avatar-fill"
-                style={{
-                  width: 26,
-                  height: 26,
-                  fontSize: 10,
-                  borderRadius: 7,
-                  background: currentUser?.avatar_color ?? '#0F766E',
-                }}
+          <div className="header-right">
+            <div className="account-menu-wrap" ref={accountMenuRef}>
+              <button
+                type="button"
+                className="account-pill"
+                aria-label="Switch Account or Login"
+                aria-expanded={showAccountMenu}
+                onClick={() => setShowAccountMenu((prev) => !prev)}
               >
-                {currentUser ? initials(currentUser.name) : '?'}
-              </div>
-              <span className="account-pill-label">
-                {currentUser ? `${currentUser.name} (${currentUser.college})` : 'Masuk / Daftar'}
-              </span>
-              <ChevronDown size={14} color="#71717a" />
-            </button>
-
-            {showAccountMenu && (
-              <div className="account-dropdown" role="menu">
-                <div className="account-dropdown-title">Pilih Akun Mahasiswa</div>
-                {switcherList.length === 0 ? (
-                  <div style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--ink-muted)' }}>
-                    Belum ada akun terdaftar.
-                  </div>
-                ) : (
-                  <div className="account-list">
-                    {switcherList.map((u) => {
-                      const isActive = u.id === currentUserId;
-                      return (
-                        <button
-                          key={u.id}
-                          type="button"
-                          role="menuitem"
-                          className={`account-option ${isActive ? 'active' : ''}`}
-                          onClick={() => {
-                            setCurrentUserId(u.id);
-                            setShowAccountMenu(false);
-                          }}
-                        >
-                          <div className="account-option-info">
-                            <div
-                              className="avatar-fill"
-                              style={{
-                                width: 28,
-                                height: 28,
-                                fontSize: 10,
-                                borderRadius: 7,
-                                background: u.avatar_color,
-                              }}
-                            >
-                              {initials(u.name)}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <div className="account-option-name">{u.name}</div>
-                              <div className="account-option-sub">
-                                {u.college} · {u.major}
-                              </div>
-                            </div>
-                          </div>
-                          {isActive && <Check size={15} color="#0F766E" />}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div
+                  className="avatar-sm"
+                  style={{ background: currentUser?.avatar_color ?? '#0F766E' }}
+                >
+                  {currentUser ? initials(currentUser.name) : '?'}
+                </div>
+                <span className="account-pill-label">
+                  {currentUser ? currentUser.name : 'Masuk'}
+                </span>
+                {currentUser?.is_gmail_verified && (
+                  <BadgeCheck size={14} color="#0F766E" aria-label="Akun Gmail terhubung" />
                 )}
+                <ChevronDown size={14} color="#737373" />
+              </button>
 
-                <div className="account-divider" />
+              {showAccountMenu && (
+                <div className="account-dropdown" role="menu">
+                  <div className="auth-session-pill">
+                    <Mail size={13} color="#0F766E" />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="auth-session-label">Akun Aktif</div>
+                      <div className="auth-session-email">
+                        {currentUser.email || authUser?.email || currentUser.name}
+                      </div>
+                    </div>
+                  </div>
 
-                <div className="account-actions-stack">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    style={{ width: '100%' }}
-                    onClick={() => {
-                      setShowAccountMenu(false);
-                      setShowBiodataModal(true);
-                    }}
-                  >
-                    <Plus size={15} />
-                    <span>Login / Buat Akun Baru</span>
-                  </button>
+                  <div className="account-actions-stack">
+                    <button
+                      type="button"
+                      className="btn-soft"
+                      style={{ width: '100%' }}
+                      onClick={() => {
+                        setShowAccountMenu(false);
+                        setActiveTab('profile');
+                      }}
+                    >
+                      <User size={13} />
+                      <span>Profil Saya</span>
+                    </button>
 
-                  {currentUser && (
+                    <button
+                      type="button"
+                      className="btn-ink"
+                      style={{ width: '100%' }}
+                      onClick={handleSignOut}
+                    >
+                      <LogOut size={13} />
+                      <span>Keluar (Log Out)</span>
+                    </button>
+
                     <button
                       type="button"
                       className="btn-danger"
@@ -569,13 +983,13 @@ export default function App() {
                         setShowDeleteModal(true);
                       }}
                     >
-                      <Trash2 size={14} />
-                      <span>Hapus Akun ({currentUser.name})</span>
+                      <Trash2 size={13} />
+                      <span>Hapus Akun</span>
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -583,17 +997,23 @@ export default function App() {
       {/* Main Content */}
       <main className="main-content">
         {!currentUser && (
-          <div className="surface-card" style={{ marginBottom: 18, alignItems: 'flex-start', gap: 10 }}>
-            <div>
-              <h2 style={{ fontSize: 17 }}>Belum ada akun aktif</h2>
-              <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 4 }}>
-                Buat akun baru lewat menu <strong>Masuk / Daftar</strong> di pojok kanan atas untuk mulai mencari teman belajar, mengirim DM, dan berdiskusi.
+          <section className="onboarding-strip">
+            <div className="onboarding-copy">
+              <div className="eyebrow">Akses Penuh</div>
+              <h2 className="onboarding-title">Masuk untuk mulai berkolaborasi</h2>
+              <p className="onboarding-sub">
+                Hubungkan akun Gmail lewat Supabase atau buat profil mahasiswa untuk mengirim permintaan belajar.
               </p>
             </div>
-            <button className="btn-primary" onClick={() => setShowBiodataModal(true)}>
-              <Plus size={14} /> Buat Akun Baru
-            </button>
-          </div>
+            <div className="onboarding-actions">
+              <button className="btn-google" onClick={() => setShowAuthModal(true)}>
+                <GoogleMark /> Masuk dengan Gmail
+              </button>
+              <button className="btn-primary" onClick={() => setShowBiodataModal(true)}>
+                <Plus size={14} /> Buat Profil
+              </button>
+            </div>
+          </section>
         )}
 
         {/* TAB 1: BUDDIES */}
@@ -601,65 +1021,97 @@ export default function App() {
           <>
             <div className="page-header">
               <div>
+                <div className="eyebrow">Jejaring Akademik</div>
                 <h1 className="page-title">Cari Teman Belajar</h1>
                 <p className="page-subtitle">
-                  Temukan rekan diskusi dari ITB, ITS, PENS, UNAIR, dan Universitas Jember.
+                  Rekan diskusi terkurasi dari ITB, ITS, PENS, UNAIR, dan Universitas Jember.
                 </p>
+              </div>
+              <div className="directory-count">
+                <Users size={14} />
+                <span>{visibleBuddies.length} Mahasiswa</span>
               </div>
             </div>
 
-            <div className="filter-box">
-              <div className="search-input-wrap">
-                <Search size={16} color="#71717a" />
+            {/* Unified Search + Campus & Major Filter Below Search */}
+            <div className="filter-panel">
+              <div className="search-row">
+                <Search size={16} color="#737373" />
                 <input
                   type="text"
-                  placeholder="Cari keahlian, mata kuliah, atau karakter..."
+                  placeholder="Cari nama, keahlian, topik studi, atau karakter..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="clear-search-btn"
+                    aria-label="Hapus pencarian"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
-              <div className="filter-selects">
-                <select
-                  aria-label="Filter by College"
-                  className="select-pill"
-                  value={filterCollege}
-                  onChange={(e) => {
-                    setFilterCollege(e.target.value);
-                    setFilterMajor('');
-                  }}
-                >
-                  <option value="">Semua 5 Kampus</option>
-                  {colleges.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
 
-                <select
-                  aria-label="Filter by Major"
-                  className="select-pill"
-                  value={filterMajor}
-                  disabled={!filterCollege}
-                  onChange={(e) => setFilterMajor(e.target.value)}
-                >
-                  <option value="">
-                    {filterCollege ? 'Semua Jurusan' : 'Pilih Kampus Dulu'}
-                  </option>
-                  {availableFilterMajors.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+              <div className="filter-row-below">
+                <div className="select-wrap">
+                  <label className="select-caption" htmlFor="filter-college">
+                    Kampus
+                  </label>
+                  <select
+                    id="filter-college"
+                    aria-label="Filter by College"
+                    className="select-field"
+                    value={filterCollege}
+                    onChange={(e) => {
+                      setFilterCollege(e.target.value);
+                      setFilterMajor('');
+                    }}
+                  >
+                    <option value="">Semua 5 Kampus</option>
+                    {colleges.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="select-wrap">
+                  <label className="select-caption" htmlFor="filter-major">
+                    Jurusan
+                  </label>
+                  <select
+                    id="filter-major"
+                    aria-label="Filter by Major"
+                    className="select-field"
+                    value={filterMajor}
+                    disabled={!filterCollege}
+                    onChange={(e) => setFilterMajor(e.target.value)}
+                  >
+                    <option value="">
+                      {filterCollege ? 'Semua Jurusan' : 'Pilih kampus dahulu'}
                     </option>
-                  ))}
-                </select>
+                    {availableFilterMajors.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
             {visibleBuddies.length === 0 ? (
-              <div className="surface-card" style={{ textAlign: 'center', padding: 36 }}>
-                <p style={{ fontWeight: 700, marginBottom: 6 }}>Tidak ada mahasiswa yang cocok</p>
-                <p style={{ fontSize: 13, color: 'var(--ink-muted)' }}>
-                  Coba ubah filter kampus, jurusan, atau kata kunci pencarian.
+              <div className="empty-state">
+                <div className="empty-icon-frame">
+                  <Users size={20} strokeWidth={1.75} />
+                </div>
+                <p className="empty-title">Belum ada profil yang sesuai</p>
+                <p className="empty-sub">
+                  Sesuaikan filter kampus, jurusan, atau kata kunci di atas.
                 </p>
               </div>
             ) : (
@@ -667,23 +1119,30 @@ export default function App() {
                 {visibleBuddies.map((buddy) => {
                   const isEmptyDesc =
                     buddy.description === 'this user doesnt have any description yet';
-                  return (
-                    <article key={buddy.id} className="surface-card">
-                      <div>
-                        <div className="buddy-header">
-                          <div className="buddy-user">
-                            <div
-                              className="avatar-fill"
-                              style={{ background: buddy.avatar_color }}
-                            >
-                              {initials(buddy.name)}
+                
+  return (
+                    <article key={buddy.id} className="buddy-card">
+                      <div className="buddy-card-body">
+                        <div className="buddy-head">
+                          <div
+                            className="avatar-md"
+                            style={{ background: buddy.avatar_color }}
+                          >
+                            {initials(buddy.name)}
+                          </div>
+                          <div className="buddy-identity">
+                            <div className="buddy-name-row">
+                              <span className="buddy-name">{buddy.name}</span>
+                              {buddy.is_gmail_verified && (
+                                <span className="verified-chip" title="Terverifikasi Gmail">
+                                  <BadgeCheck size={12} /> Gmail
+                                </span>
+                              )}
                             </div>
-                            <div style={{ minWidth: 0 }}>
-                              <div className="buddy-name">
-                                <span>{buddy.name}</span>
-                                <span className="campus-tag">{buddy.college}</span>
-                              </div>
-                              <div className="buddy-major">{buddy.major}</div>
+                            <div className="buddy-affiliation">
+                              <span className="campus-label">{buddy.college}</span>
+                              <span className="dot-sep">·</span>
+                              <span>{buddy.major}</span>
                             </div>
                           </div>
                         </div>
@@ -693,64 +1152,60 @@ export default function App() {
                         </p>
                       </div>
 
-                      <div className="buddy-footer">
-                        <div className="buddy-actions">
-                          {buddy.friend_status === 'none' && (
+                      <div className="buddy-card-foot">
+                        {buddy.friend_status === 'none' && (
+                          <div className="foot-row">
                             <button
                               className="btn-primary"
                               disabled={!currentUserId}
                               onClick={() => handleSendRequest(buddy.id)}
                             >
-                              <UserPlus size={14} /> Add Buddy
+                              <UserPlus size={13} /> Add Buddy
                             </button>
-                          )}
-
-                          {buddy.friend_status === 'pending_sent' && (
-                            <span className="btn-soft" style={{ cursor: 'default' }}>
-                              Menunggu Konfirmasi
+                            <span className="contact-locked">
+                              <Lock size={11} /> Kontak privat
                             </span>
-                          )}
+                          </div>
+                        )}
 
-                          {buddy.friend_status === 'pending_received' &&
-                            buddy.friend_request_id && (
+                        {buddy.friend_status === 'pending_sent' && (
+                          <div className="foot-row">
+                            <span className="status-tag pending">Menunggu Persetujuan</span>
+                            <span className="contact-locked">
+                              <Lock size={11} /> Kontak privat
+                            </span>
+                          </div>
+                        )}
+
+                        {buddy.friend_status === 'pending_received' &&
+                          buddy.friend_request_id && (
+                            <div className="foot-row">
                               <button
                                 className="btn-primary"
                                 onClick={() =>
                                   handleRespondRequest(buddy.friend_request_id!, 'accepted')
                                 }
                               >
-                                <Check size={14} /> Terima Teman
+                                <Check size={13} /> Terima Permintaan
                               </button>
-                            )}
-
-                          <button
-                            className="btn-soft"
-                            disabled={!currentUserId}
-                            onClick={() => handleOpenDmWith(buddy.id)}
-                          >
-                            <MessageSquare size={14} /> DM
-                          </button>
-                        </div>
-
-                        {buddy.friend_status !== 'accepted' && (
-                          <span className="contact-locked">
-                            <Lock size={12} /> Kontak terkunci
-                          </span>
-                        )}
+                            </div>
+                          )}
 
                         {buddy.friend_status === 'accepted' && (
-                          <div className="contact-unlocked">
-                            <div className="contact-unlocked-title">
-                              <Unlock size={13} /> Berteman · Kontak Terbuka
+                          <div className="contact-box">
+                            <div className="contact-box-head">
+                              <Unlock size={12} /> Terhubung · Kontak Terbuka
                             </div>
                             {buddy.whatsapp && (
-                              <div>
-                                <strong>WhatsApp:</strong> {buddy.whatsapp}
+                              <div className="contact-line">
+                                <span className="contact-key">WhatsApp</span>
+                                <span className="contact-val">{buddy.whatsapp}</span>
                               </div>
                             )}
                             {buddy.instagram && (
-                              <div>
-                                <strong>Instagram:</strong> {buddy.instagram}
+                              <div className="contact-line">
+                                <span className="contact-key">Instagram</span>
+                                <span className="contact-val">{buddy.instagram}</span>
                               </div>
                             )}
                           </div>
@@ -764,368 +1219,15 @@ export default function App() {
           </>
         )}
 
-        {/* TAB 2: CHAT (ALL & PERSONAL DM) */}
-        {activeTab === 'chat' && (
-          <>
-            <div className="page-header">
-              <div>
-                <h1 className="page-title">Ruang Obrolan</h1>
-                <p className="page-subtitle">
-                  Diskusi terbuka untuk semua kampus atau pesan pribadi antar mahasiswa.
-                </p>
-              </div>
-            </div>
-
-            <div className="chat-mode-tabs">
-              <button
-                className={`chat-mode-btn ${chatMode === 'all' ? 'active' : ''}`}
-                onClick={() => setChatMode('all')}
-              >
-                <Globe size={14} /> Obrolan Publik (All)
-              </button>
-              <button
-                className={`chat-mode-btn ${chatMode === 'direct' ? 'active' : ''}`}
-                onClick={() => setChatMode('direct')}
-              >
-                <MessageSquare size={14} /> Pesan Pribadi (DM)
-                {pendingDmRequestCount > 0 && (
-                  <span className="inline-badge">{pendingDmRequestCount}</span>
-                )}
-              </button>
-            </div>
-
-            {chatMode === 'all' && (
-              <div className="chat-panel">
-                <div className="chat-panel-header">
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 14 }}>
-                      Forum Lintas Kampus (Semua Mahasiswa)
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                      Setiap pesan menampilkan pengirim dan waktu kirim secara terbuka.
-                    </div>
-                  </div>
-                  <button className="btn-soft" onClick={loadChatData}>
-                    <RefreshCw size={13} /> Segarkan
-                  </button>
-                </div>
-
-                <div className="chat-messages-scroll">
-                  {allMessages.length === 0 ? (
-                    <div style={{ textAlign: 'center', color: 'var(--ink-muted)', marginTop: 40 }}>
-                      Belum ada pesan. Mulai percakapan pertama di ruang publik!
-                    </div>
-                  ) : (
-                    allMessages.map((m) => {
-                      const isMine = m.sender_id === currentUserId;
-                      return (
-                        <div
-                          key={m.id}
-                          className={`chat-msg-row ${isMine ? 'mine' : 'theirs'}`}
-                        >
-                          <div className="chat-msg-meta">
-                            <span className="chat-msg-sender">
-                              {isMine ? 'Kamu' : `${m.sender_name} (${m.sender_college})`}
-                            </span>
-                            <span>·</span>
-                            <span className="chat-msg-time">{formatChatTime(m.created_at)}</span>
-                          </div>
-                          <div className="chat-bubble">{m.content}</div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-
-                <form className="chat-composer" onSubmit={handleSendAllChat}>
-                  <input
-                    type="text"
-                    placeholder={
-                      currentUser
-                        ? `Kirim pesan publik sebagai ${currentUser.name}...`
-                        : 'Pilih atau buat akun terlebih dahulu'
-                    }
-                    value={allChatInput}
-                    disabled={!currentUser || sendingAllChat}
-                    onChange={(e) => setAllChatInput(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="btn-primary"
-                    disabled={!currentUser || sendingAllChat || !allChatInput.trim()}
-                  >
-                    <Send size={14} /> Kirim
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {chatMode === 'direct' && (
-              <div className="dm-layout">
-                <aside className="dm-sidebar">
-                  <div className="dm-sidebar-section">Percakapan &amp; Permintaan DM</div>
-                  <div className="dm-thread-list">
-                    {dmThreads.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        className={`dm-thread-btn ${
-                          activeDmPartnerId === t.partner_id ? 'active' : ''
-                        }`}
-                        onClick={() => {
-                          setActiveDmPartnerId(t.partner_id);
-                          setDmError('');
-                        }}
-                      >
-                        <div className="account-option-info">
-                          <div
-                            className="avatar-fill"
-                            style={{
-                              width: 34,
-                              height: 34,
-                              fontSize: 11,
-                              background: t.partner_profile.avatar_color,
-                            }}
-                          >
-                            {initials(t.partner_profile.name)}
-                          </div>
-                          <div style={{ minWidth: 0 }}>
-                            <div className="account-option-name">
-                              {t.partner_profile.name}
-                            </div>
-                            <div className="account-option-sub">
-                              {t.last_message
-                                ? `${t.last_message.content.slice(0, 28)}${
-                                    t.last_message.content.length > 28 ? '...' : ''
-                                  }`
-                                : t.partner_profile.college}
-                            </div>
-                          </div>
-                        </div>
-
-                        {t.requires_acceptance ? (
-                          <span className="dm-status-pill dm-status-pending">Butuh Acc</span>
-                        ) : t.is_friend ? (
-                          <span className="dm-status-pill dm-status-friend">Teman</span>
-                        ) : t.status === 'pending' ? (
-                          <span className="dm-status-pill dm-status-pending">Pending</span>
-                        ) : null}
-                      </button>
-                    ))}
-
-                    <div className="dm-sidebar-section">Mulai Pesan Baru</div>
-                    {otherAccounts
-                      .filter((p) => !dmThreads.some((t) => t.partner_id === p.id))
-                      .map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className={`dm-thread-btn ${
-                            activeDmPartnerId === p.id ? 'active' : ''
-                          }`}
-                          onClick={() => {
-                            setActiveDmPartnerId(p.id);
-                            setDmError('');
-                          }}
-                        >
-                          <div className="account-option-info">
-                            <div
-                              className="avatar-fill"
-                              style={{
-                                width: 32,
-                                height: 32,
-                                fontSize: 11,
-                                background: p.avatar_color,
-                              }}
-                            >
-                              {initials(p.name)}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <div className="account-option-name">{p.name}</div>
-                              <div className="account-option-sub">
-                                {p.college} · {p.major}
-                              </div>
-                            </div>
-                          </div>
-                          {p.friend_status === 'accepted' && (
-                            <span className="dm-status-pill dm-status-friend">Teman</span>
-                          )}
-                        </button>
-                      ))}
-                  </div>
-                </aside>
-
-                <div className="chat-panel">
-                  {!activeDmPartner ? (
-                    <div
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: 24,
-                        textAlign: 'center',
-                        color: 'var(--ink-muted)',
-                      }}
-                    >
-                      Pilih mahasiswa di sebelah kiri untuk melihat atau memulai obrolan pribadi.
-                    </div>
-                  ) : (
-                    <>
-                      <div className="chat-panel-header">
-                        <div className="account-option-info">
-                          <div
-                            className="avatar-fill"
-                            style={{
-                              width: 34,
-                              height: 34,
-                              fontSize: 11,
-                              background: activeDmPartner.avatar_color,
-                            }}
-                          >
-                            {initials(activeDmPartner.name)}
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: 14 }}>
-                              {activeDmPartner.name}{' '}
-                              <span className="campus-tag">{activeDmPartner.college}</span>
-                            </div>
-                            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                              {dmThreadMeta?.is_friend
-                                ? 'Sudah berteman · DM Pribadi langsung terbuka'
-                                : dmThreadMeta?.status === 'accepted'
-                                  ? 'Permintaan pesan diterima · DM terbuka'
-                                  : 'Belum berteman · Penerima perlu Acc pesan terlebih dahulu'}
-                            </div>
-                          </div>
-                        </div>
-                        <button className="btn-soft" onClick={loadChatData}>
-                          <RefreshCw size={13} />
-                        </button>
-                      </div>
-
-                      <div className="chat-messages-scroll">
-                        {dmMessages.length === 0 ? (
-                          <div
-                            style={{
-                              textAlign: 'center',
-                              color: 'var(--ink-muted)',
-                              marginTop: 40,
-                              fontSize: 13,
-                            }}
-                          >
-                            {dmThreadMeta?.is_friend
-                              ? `Mulai obrolan pribadi dengan ${activeDmPartner.name}.`
-                              : `Kirim pesan pertama ke ${activeDmPartner.name}. Karena belum berteman, ${activeDmPartner.name} perlu meng-Acc pesanmu dulu.`}
-                          </div>
-                        ) : (
-                          dmMessages.map((m) => {
-                            const isMine = m.sender_id === currentUserId;
-                            return (
-                              <div
-                                key={m.id}
-                                className={`chat-msg-row ${isMine ? 'mine' : 'theirs'}`}
-                              >
-                                <div className="chat-msg-meta">
-                                  <span className="chat-msg-sender">
-                                    {isMine ? 'Kamu' : activeDmPartner.name}
-                                  </span>
-                                  <span>·</span>
-                                  <span className="chat-msg-time">
-                                    {formatChatTime(m.created_at)}
-                                  </span>
-                                </div>
-                                <div className="chat-bubble">{m.content}</div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-
-                      {dmThreadMeta?.requires_acceptance && dmThreadMeta.id && (
-                        <div className="dm-request-banner">
-                          <div style={{ fontSize: 12.5 }}>
-                            <strong>{activeDmPartner.name}</strong> belum berteman denganmu dan
-                            mengirim permintaan pesan. Terima untuk membalas?
-                          </div>
-                          <div style={{ display: 'flex', gap: 8 }}>
-                            <button
-                              className="btn-primary"
-                              onClick={() => handleRespondDmRequest(dmThreadMeta.id!, 'accepted')}
-                            >
-                              <Check size={14} /> Terima Pesan (Acc)
-                            </button>
-                            <button
-                              className="btn-soft"
-                              onClick={() => handleRespondDmRequest(dmThreadMeta.id!, 'declined')}
-                            >
-                              <X size={14} /> Tolak
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {dmThreadMeta?.status === 'declined' && !dmThreadMeta.is_friend && (
-                        <div className="dm-request-banner">
-                          <div style={{ fontSize: 12.5, color: 'var(--danger-hover)' }}>
-                            Permintaan pesan pada percakapan ini telah ditolak.
-                          </div>
-                        </div>
-                      )}
-
-                      {dmError && (
-                        <div className="error-banner" style={{ margin: '8px 14px 0' }}>
-                          {dmError}
-                        </div>
-                      )}
-
-                      <form className="chat-composer" onSubmit={handleSendDm}>
-                        <input
-                          type="text"
-                          placeholder={
-                            dmThreadMeta?.requires_acceptance
-                              ? 'Acc permintaan pesan dulu untuk membalas...'
-                              : `Tulis pesan pribadi ke ${activeDmPartner.name}...`
-                          }
-                          value={dmInput}
-                          disabled={
-                            !currentUser ||
-                            sendingDm ||
-                            Boolean(dmThreadMeta?.requires_acceptance) ||
-                            (dmThreadMeta?.status === 'declined' && !dmThreadMeta.is_friend)
-                          }
-                          onChange={(e) => setDmInput(e.target.value)}
-                        />
-                        <button
-                          type="submit"
-                          className="btn-primary"
-                          disabled={
-                            !currentUser ||
-                            sendingDm ||
-                            !dmInput.trim() ||
-                            Boolean(dmThreadMeta?.requires_acceptance) ||
-                            (dmThreadMeta?.status === 'declined' && !dmThreadMeta.is_friend)
-                          }
-                        >
-                          <Send size={14} /> Kirim
-                        </button>
-                      </form>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {/* TAB 3: NEWS & LOMBA */}
+        {/* TAB 2: NEWS & LOMBA */}
         {activeTab === 'news' && (
           <>
             <div className="page-header">
               <div>
-                <h1 className="page-title">Info Lomba, Bootcamp &amp; Beasiswa</h1>
+                <div className="eyebrow">Kurasi Agenda</div>
+                <h1 className="page-title">Lomba, Bootcamp &amp; Beasiswa</h1>
                 <p className="page-subtitle">
-                  Scraping otomatis lomba nasional Indonesia, hackathon, bootcamp, dan beasiswa.
+                  Pembaruan otomatis kompetisi nasional Indonesia, hackathon, dan program beasiswa.
                 </p>
               </div>
               <button
@@ -1138,25 +1240,10 @@ export default function App() {
               </button>
             </div>
 
-            {scrapeInfo && (
-              <div
-                style={{
-                  fontSize: 12.5,
-                  color: 'var(--accent-hover)',
-                  background: 'var(--accent-soft)',
-                  border: '1px solid var(--accent-border)',
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  marginBottom: 14,
-                }}
-              >
-                {scrapeInfo}
-              </div>
-            )}
+            {scrapeInfo && <div className="info-banner">{scrapeInfo}</div>}
 
-            <div className="news-filters-bar">
-              <div className="chips-row">
-                <span className="filter-group-label">Kategori:</span>
+            <div className="news-toolbar">
+              <div className="segmented-tabs" role="tablist" aria-label="Filter Kategori">
                 {[
                   { value: 'All', label: 'Semua' },
                   { value: 'Competition', label: 'Lomba' },
@@ -1166,7 +1253,9 @@ export default function App() {
                 ].map((cat) => (
                   <button
                     key={cat.value}
-                    className={`chip-btn ${eventCategory === cat.value ? 'active' : ''}`}
+                    role="tab"
+                    aria-selected={eventCategory === cat.value}
+                    className={`seg-tab ${eventCategory === cat.value ? 'active' : ''}`}
                     onClick={() => setEventCategory(cat.value)}
                   >
                     {cat.label}
@@ -1174,18 +1263,17 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="chips-row">
-                <span className="filter-group-label">Lingkup:</span>
+              <div className="scope-switch" role="group" aria-label="Filter Lingkup">
                 {(
                   [
-                    { value: 'All', label: 'Semua' },
+                    { value: 'All', label: 'Semua Lingkup' },
                     { value: 'National', label: 'Nasional' },
                     { value: 'International', label: 'Internasional' },
                   ] as const
                 ).map((sc) => (
                   <button
                     key={sc.value}
-                    className={`chip-btn ${eventScope === sc.value ? 'scope-active' : ''}`}
+                    className={`scope-btn ${eventScope === sc.value ? 'active' : ''}`}
                     onClick={() => setEventScope(sc.value)}
                   >
                     {sc.label}
@@ -1195,29 +1283,32 @@ export default function App() {
             </div>
 
             {events.length === 0 ? (
-              <div className="surface-card" style={{ textAlign: 'center', padding: 36 }}>
-                <p style={{ fontWeight: 700, marginBottom: 6 }}>Belum ada event yang cocok</p>
-                <p style={{ fontSize: 13, color: 'var(--ink-muted)' }}>
-                  Coba ganti filter kategori atau lingkup (Nasional / Internasional).
-                </p>
+              <div className="empty-state">
+                <div className="empty-icon-frame">
+                  <BookOpen size={20} strokeWidth={1.75} />
+                </div>
+                <p className="empty-title">Belum ada agenda pada kategori ini</p>
+                <p className="empty-sub">Coba ubah kategori atau pilih lingkup lain.</p>
               </div>
             ) : (
-              <div className="cards-grid">
+              <div className="cards-grid events-grid">
                 {events.map((ev) => {
                   const isOpen = expandedEventId === ev.id;
+
                   return (
-                    <div key={ev.id} className="event-card">
+                    <div key={ev.id} className={`event-card ${isOpen ? 'is-open' : ''}`}>
                       <button
                         className="event-summary-btn"
                         onClick={() => setExpandedEventId(isOpen ? null : ev.id)}
                         aria-expanded={isOpen}
                       >
-                        <div>
-                          <div className="event-badges">
-                            <span className={`event-cat-pill cat-${ev.category}`}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="event-meta-top">
+                            <span className={`event-cat cat-${ev.category}`}>
                               {ev.category === 'Competition' ? 'Lomba' : ev.category}
                             </span>
-                            <span className="event-scope-pill">
+                            <span className="dot-sep">·</span>
+                            <span className="event-scope-text">
                               {ev.scope === 'National'
                                 ? 'Nasional'
                                 : ev.scope === 'International'
@@ -1226,50 +1317,33 @@ export default function App() {
                             </span>
                           </div>
                           <div className="event-title">{ev.title}</div>
+                          <div className="event-source-sub">{ev.source_name}</div>
                         </div>
-                        {isOpen ? (
-                          <ChevronUp size={18} color="#71717a" />
-                        ) : (
-                          <ChevronDown size={18} color="#71717a" />
-                        )}
+                        <span className="event-chevron">
+                          {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                        </span>
                       </button>
 
                       {isOpen && (
-                        <div className="event-dropdown">
-                          <div className="event-meta-grid">
-                            <div className="event-meta-row">
-                              <span className="meta-label">Jenis</span>
-                              <span className="meta-value">{ev.category}</span>
+                        <div className="event-drawer">
+                          <dl className="event-dl">
+                            <div className="event-dl-row">
+                              <dt>Pendaftaran</dt>
+                              <dd>{ev.registration_date}</dd>
                             </div>
-                            <div className="event-meta-row">
-                              <span className="meta-label">Pendaftaran</span>
-                              <span className="meta-value">{ev.registration_date}</span>
+                            <div className="event-dl-row">
+                              <dt>Biaya</dt>
+                              <dd>{ev.is_free ? 'Gratis' : ev.price}</dd>
                             </div>
-                            <div className="event-meta-row">
-                              <span className="meta-label">Biaya</span>
-                              <span className="meta-value">
-                                {ev.is_free ? 'Gratis' : ev.price}
-                              </span>
-                            </div>
-                            <div className="event-meta-row">
-                              <span className="meta-label">Lingkup</span>
-                              <span className="meta-value">
-                                {ev.scope === 'National'
-                                  ? 'Nasional'
-                                  : ev.scope === 'International'
-                                    ? 'Internasional'
-                                    : ev.scope}
-                              </span>
-                            </div>
-                            <div className="event-meta-row">
-                              <span className="meta-label">Lokasi</span>
-                              <span className="meta-value">
+                            <div className="event-dl-row">
+                              <dt>Pelaksanaan</dt>
+                              <dd>
                                 {ev.mode === 'Online'
-                                  ? 'Online'
-                                  : `Offline — ${ev.location_detail}`}
-                              </span>
+                                  ? 'Daring (Online)'
+                                  : `Luring — ${ev.location_detail}`}
+                              </dd>
                             </div>
-                          </div>
+                          </dl>
 
                           <a
                             href={ev.source_url}
@@ -1277,8 +1351,8 @@ export default function App() {
                             rel="noopener noreferrer"
                             className="event-source-link"
                           >
-                            <span>Buka Info Resmi ({ev.source_name})</span>
-                            <ExternalLink size={14} />
+                            <span>Buka Portal Resmi</span>
+                            <ExternalLink size={13} />
                           </a>
                         </div>
                       )}
@@ -1290,98 +1364,117 @@ export default function App() {
           </>
         )}
 
-        {/* TAB 4: FRIEND REQUESTS */}
+        {/* TAB 3: FRIEND REQUESTS */}
         {activeTab === 'requests' && (
           <>
             <div className="page-header">
               <div>
+                <div className="eyebrow">Koneksi</div>
                 <h1 className="page-title">Permintaan Pertemanan</h1>
                 <p className="page-subtitle">
-                  Terima permintaan untuk membuka kontak WhatsApp, Instagram, dan DM langsung.
+                  Setujui permintaan untuk membuka detail kontak WhatsApp dan Instagram.
                 </p>
               </div>
             </div>
 
             {requests.length === 0 ? (
-              <div className="surface-card" style={{ textAlign: 'center', padding: 36 }}>
-                <p style={{ fontWeight: 700, marginBottom: 6 }}>Belum ada permintaan pertemanan</p>
-                <p style={{ fontSize: 13, color: 'var(--ink-muted)' }}>
-                  Kirim permintaan dari tab Buddies, atau ganti akun di pojok kanan atas untuk mencoba.
+              <div className="empty-state">
+                <div className="empty-icon-frame">
+                  <Bell size={20} strokeWidth={1.75} />
+                </div>
+                <p className="empty-title">Belum ada permintaan pertemanan</p>
+                <p className="empty-sub">
+                  Kirim permintaan dari tab Buddies, atau beralih akun di menu pojok kanan atas.
                 </p>
               </div>
             ) : (
               <div className="cards-grid">
                 {requests.map((req) => (
-                  <div key={req.id} className="surface-card">
-                    <div className="buddy-header">
-                      <div className="buddy-user">
+                  <div key={req.id} className="buddy-card">
+                    <div className="buddy-card-body">
+                      <div className="buddy-head">
                         <div
-                          className="avatar-fill"
+                          className="avatar-md"
                           style={{
                             background: req.other_profile?.avatar_color ?? '#0F766E',
                           }}
                         >
                           {req.other_profile ? initials(req.other_profile.name) : '?'}
                         </div>
-                        <div>
-                          <div className="buddy-name">
-                            <span>{req.other_profile?.name ?? 'Mahasiswa'}</span>
-                            {req.other_profile && (
-                              <span className="campus-tag">{req.other_profile.college}</span>
-                            )}
+                        <div className="buddy-identity">
+                          <div className="buddy-name-row">
+                            <span className="buddy-name">
+                              {req.other_profile?.name ?? 'Mahasiswa'}
+                            </span>
+                            <span
+                              className={`dir-badge ${
+                                req.direction === 'incoming' ? 'in' : 'out'
+                              }`}
+                            >
+                              {req.direction === 'incoming' ? 'Masuk' : 'Terkirim'}
+                            </span>
                           </div>
-                          <div className="buddy-major">
-                            {req.other_profile?.major} ·{' '}
-                            {req.direction === 'incoming' ? 'Masuk' : 'Terkirim'}
+                          <div className="buddy-affiliation">
+                            <span className="campus-label">
+                              {req.other_profile?.college}
+                            </span>
+                            <span className="dot-sep">·</span>
+                            <span>{req.other_profile?.major}</span>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {req.status === 'pending' && req.direction === 'incoming' && (
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button
-                          className="btn-primary"
-                          onClick={() => handleRespondRequest(req.id, 'accepted')}
-                        >
-                          <Check size={14} /> Terima
-                        </button>
-                        <button
-                          className="btn-soft"
-                          onClick={() => handleRespondRequest(req.id, 'declined')}
-                        >
-                          <X size={14} /> Tolak
-                        </button>
-                      </div>
-                    )}
-
-                    {req.status === 'pending' && req.direction === 'outgoing' && (
-                      <span className="contact-locked">
-                        <Lock size={12} /> Menunggu persetujuan
-                      </span>
-                    )}
-
-                    {req.status === 'accepted' && req.other_profile && (
-                      <div className="contact-unlocked">
-                        <div className="contact-unlocked-title">
-                          <Unlock size={13} /> Berteman · Kontak Terbuka
+                    <div className="buddy-card-foot">
+                      {req.status === 'pending' && req.direction === 'incoming' && (
+                        <div className="foot-row">
+                          <button
+                            className="btn-primary"
+                            onClick={() => handleRespondRequest(req.id, 'accepted')}
+                          >
+                            <Check size={13} /> Terima
+                          </button>
+                          <button
+                            className="btn-soft"
+                            onClick={() => handleRespondRequest(req.id, 'declined')}
+                          >
+                            <X size={13} /> Tolak
+                          </button>
                         </div>
-                        {req.other_profile.whatsapp && (
-                          <div>
-                            <strong>WhatsApp:</strong> {req.other_profile.whatsapp}
-                          </div>
-                        )}
-                        {req.other_profile.instagram && (
-                          <div>
-                            <strong>Instagram:</strong> {req.other_profile.instagram}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      )}
 
-                    {req.status === 'declined' && (
-                      <span className="contact-locked">Ditolak</span>
-                    )}
+                      {req.status === 'pending' && req.direction === 'outgoing' && (
+                        <span className="status-tag pending">Menunggu persetujuan</span>
+                      )}
+
+                      {req.status === 'accepted' && req.other_profile && (
+                        <div className="contact-box">
+                          <div className="contact-box-head">
+                            <Unlock size={12} /> Berteman · Kontak Terbuka
+                          </div>
+                          {req.other_profile.whatsapp && (
+                            <div className="contact-line">
+                              <span className="contact-key">WhatsApp</span>
+                              <span className="contact-val">
+                                {req.other_profile.whatsapp}
+                              </span>
+                            </div>
+                          )}
+                          {req.other_profile.instagram && (
+                            <div className="contact-line">
+                              <span className="contact-key">Instagram</span>
+                              <span className="contact-val">
+                                {req.other_profile.instagram}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {req.status === 'declined' && (
+                        <span className="status-tag declined">Ditolak</span>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1389,108 +1482,142 @@ export default function App() {
           </>
         )}
 
-        {/* TAB 5: PROFILE */}
+        {/* TAB 4: PROFILE */}
         {activeTab === 'profile' && currentUser && (
-          <div className="profile-container">
-            <div className="profile-header-card">
-              <div className="buddy-user">
-                <div
-                  className="avatar-fill"
-                  style={{
-                    width: 56,
-                    height: 56,
-                    fontSize: 18,
-                    background: currentUser.avatar_color,
-                  }}
-                >
-                  {initials(currentUser.name)}
-                </div>
-                <div>
-                  <div className="buddy-name" style={{ fontSize: 20 }}>
-                    <span>{currentUser.name}</span>
-                    <span className="campus-tag">{currentUser.college}</span>
-                  </div>
-                  <div className="buddy-major" style={{ fontSize: 13.5 }}>
-                    {currentUser.major}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                className="btn-ink"
-                onClick={() => setShowBiodataModal(true)}
+          <div className="profile-sheet">
+            <div className="profile-hero">
+              <div
+                className="avatar-lg"
+                style={{ background: currentUser.avatar_color }}
               >
-                <Plus size={14} /> Buat Akun Baru
+                {initials(currentUser.name)}
+              </div>
+              <div className="profile-hero-info">
+                <div className="profile-name-row">
+                  <h2 className="profile-name">{currentUser.name}</h2>
+                  {currentUser.is_gmail_verified && (
+                    <span className="verified-chip">
+                      <BadgeCheck size={12} /> Gmail Terhubung
+                    </span>
+                  )}
+                </div>
+                <div className="profile-affiliation">
+                  <strong>{currentUser.college}</strong>
+                  <span className="dot-sep">·</span>
+                  <span>{currentUser.major}</span>
+                </div>
+                {currentUser.email && (
+                  <div className="profile-email-line">
+                    <Mail size={12} />
+                    <span>{currentUser.email}</span>
+                  </div>
+                )}
+              </div>
+              <button className="btn-ink" onClick={openEditModal}>
+                <Edit3 size={13} /> Edit Profil
               </button>
             </div>
 
-            <div className="profile-cards">
-              <div className="surface-card">
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
-                    Deskripsi Belajar &amp; Karakter
-                  </div>
-                  <p
-                    className={`buddy-desc ${
-                      currentUser.description === 'this user doesnt have any description yet'
-                        ? 'is-empty'
-                        : ''
-                    }`}
-                    style={{ marginBottom: 0 }}
-                  >
-                    {currentUser.description}
-                  </p>
-                </div>
-              </div>
+            <div className="profile-grid">
+              <section className="profile-block">
+                <h3 className="block-title">Tentang &amp; Gaya Belajar</h3>
+                <p
+                  className={`block-text ${
+                    currentUser.description === 'this user doesnt have any description yet'
+                      ? 'is-empty'
+                      : ''
+                  }`}
+                >
+                  {currentUser.description}
+                </p>
+              </section>
 
-              <div className="surface-card">
-                <div>
-                  <div
-                    style={{
-                      fontWeight: 700,
-                      fontSize: 13,
-                      marginBottom: 6,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <Lock size={14} color="#0F766E" /> Kontak Pribadi
+              <section className="profile-block">
+                <h3 className="block-title">
+                  <Lock size={12} style={{ marginRight: 5, verticalAlign: '-1px' }} />
+                  Kontak Pribadi
+                </h3>
+                <p className="block-note">
+                  Hanya dibuka kepada teman yang permintaannya sudah kamu terima.
+                </p>
+                <div className="contact-lines">
+                  <div className="contact-line">
+                    <span className="contact-key">WhatsApp</span>
+                    <span className="contact-val">
+                      {currentUser.whatsapp || '—'}
+                    </span>
                   </div>
-                  <p style={{ fontSize: 12, color: 'var(--ink-muted)', marginBottom: 10 }}>
-                    Hanya terlihat oleh teman yang sudah kamu terima.
-                  </p>
-                  {currentUser.whatsapp && (
-                    <div style={{ fontSize: 13, marginBottom: 4 }}>
-                      <strong>WhatsApp:</strong> {currentUser.whatsapp}
-                    </div>
-                  )}
-                  {currentUser.instagram && (
-                    <div style={{ fontSize: 13 }}>
-                      <strong>Instagram:</strong> {currentUser.instagram}
-                    </div>
-                  )}
+                  <div className="contact-line">
+                    <span className="contact-key">Instagram</span>
+                    <span className="contact-val">
+                      {currentUser.instagram || '—'}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              </section>
             </div>
 
-            <div className="danger-zone">
+            <section className="profile-account-bar">
               <div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--danger-hover)' }}>
-                  Hapus Akun Permanen
+                <div className="block-title" style={{ marginBottom: 2 }}>
+                  Akun Gmail &amp; Supabase
                 </div>
-                <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                  Akun yang dihapus akan langsung hilang dari daftar Buddies beserta seluruh riwayat pesan dan pertemanannya.
+                <p className="block-note" style={{ marginBottom: 0 }}>
+                  {currentUser.email
+                    ? `Profil ini terhubung dengan ${currentUser.email}.`
+                    : 'Hubungkan akun Gmail lewat Supabase atau edit profil untuk menambahkan Gmail.'}
                 </p>
               </div>
-              <button
-                className="btn-danger-solid"
-                onClick={() => {
-                  setDeleteError('');
-                  setShowDeleteModal(true);
-                }}
-              >
-                <Trash2 size={14} /> Hapus Akun
+              <div className="profile-bar-actions">
+                <button
+                  className="btn-google"
+                  onClick={() => {
+                    setAuthError('');
+                    setAuthMessage('');
+                    setShowAuthModal(true);
+                  }}
+                >
+                  <GoogleMark /> Masuk / Hubungkan Gmail
+                </button>
+                <button
+                  className="btn-soft"
+                  onClick={() => {
+                    setFormName('');
+                    setFormEmail('');
+                    setShowBiodataModal(true);
+                  }}
+                >
+                  <Plus size={13} /> Buat Akun Lain
+                </button>
+                <button
+                  className="btn-danger"
+                  onClick={() => {
+                    setDeleteError('');
+                    setShowDeleteModal(true);
+                  }}
+                >
+                  <Trash2 size={13} /> Hapus Akun
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {activeTab === 'profile' && !currentUser && (
+          <div className="empty-state">
+            <div className="empty-icon-frame">
+              <User size={20} strokeWidth={1.75} />
+            </div>
+            <p className="empty-title">Belum ada akun aktif</p>
+            <p className="empty-sub">
+              Masuk dengan Gmail atau buat profil mahasiswa untuk mengelola biodata.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 16 }}>
+              <button className="btn-google" onClick={() => setShowAuthModal(true)}>
+                <GoogleMark /> Masuk dengan Gmail
+              </button>
+              <button className="btn-primary" onClick={() => setShowBiodataModal(true)}>
+                <Plus size={13} /> Buat Akun
               </button>
             </div>
           </div>
@@ -1504,26 +1631,15 @@ export default function App() {
             className={`nav-btn ${activeTab === 'buddies' ? 'active' : ''}`}
             onClick={() => setActiveTab('buddies')}
           >
-            <Home size={19} />
+            <Home size={18} strokeWidth={activeTab === 'buddies' ? 2.1 : 1.75} />
             <span>Buddies</span>
-          </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'chat' ? 'active' : ''}`}
-            onClick={() => setActiveTab('chat')}
-          >
-            <MessageSquare size={19} />
-            {pendingDmRequestCount > 0 && (
-              <span className="nav-badge">{pendingDmRequestCount}</span>
-            )}
-            <span>Chat</span>
           </button>
 
           <button
             className={`nav-btn ${activeTab === 'news' ? 'active' : ''}`}
             onClick={() => setActiveTab('news')}
           >
-            <Compass size={19} />
+            <Compass size={18} strokeWidth={activeTab === 'news' ? 2.1 : 1.75} />
             <span>Lomba</span>
           </button>
 
@@ -1531,7 +1647,7 @@ export default function App() {
             className={`nav-btn ${activeTab === 'requests' ? 'active' : ''}`}
             onClick={() => setActiveTab('requests')}
           >
-            <Bell size={19} />
+            <Bell size={18} strokeWidth={activeTab === 'requests' ? 2.1 : 1.75} />
             {pendingIncomingCount > 0 && (
               <span className="nav-badge">{pendingIncomingCount}</span>
             )}
@@ -1542,30 +1658,154 @@ export default function App() {
             className={`nav-btn ${activeTab === 'profile' ? 'active' : ''}`}
             onClick={() => setActiveTab('profile')}
           >
-            <User size={19} />
+            <User size={18} strokeWidth={activeTab === 'profile' ? 2.1 : 1.75} />
             <span>Profil</span>
           </button>
         </div>
       </nav>
 
-      {/* Biodata / Create Account Modal */}
+      {/* Log In / Sign In Modal (Gmail + Password & Google OAuth) */}
+      {showAuthModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <div className="modal-header">
+              <div>
+                <h2 className="modal-title">Masuk ke Ruang Antara</h2>
+                <p className="modal-sub">Gunakan Gmail &amp; password akun mahasiswamu</p>
+              </div>
+              <button
+                onClick={() => setShowAuthModal(false)}
+                className="modal-close"
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="auth-mode-tabs">
+              <button type="button" className="auth-mode-tab active">
+                Log In (Masuk)
+              </button>
+              <button
+                type="button"
+                className="auth-mode-tab"
+                onClick={() => {
+                  setShowAuthModal(false);
+                  setFormName('');
+                  setFormEmail('');
+                  setFormPassword('');
+                  setFormError('');
+                  setShowBiodataModal(true);
+                }}
+              >
+                Sign Up (Daftar)
+              </button>
+            </div>
+
+            {authError && <div className="error-banner">{authError}</div>}
+            {authMessage && <div className="info-banner">{authMessage}</div>}
+
+            <form onSubmit={handlePasswordLogin}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="login-gmail">
+                  Email Gmail
+                </label>
+                <input
+                  id="login-gmail"
+                  type="email"
+                  className="form-control"
+                  required
+                  placeholder="nama.kamu@gmail.com"
+                  value={loginEmail}
+                  disabled={authLoading}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="login-password">
+                  Password
+                </label>
+                <input
+                  id="login-password"
+                  type="password"
+                  className="form-control"
+                  required
+                  placeholder="Masukkan password akunmu"
+                  value={loginPassword}
+                  disabled={authLoading}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn-primary"
+                style={{ width: '100%', padding: '10px 16px' }}
+                disabled={authLoading || !loginEmail.trim() || !loginPassword}
+              >
+                <span>{authLoading ? 'Memverifikasi...' : 'Log In dengan Gmail'}</span>
+              </button>
+            </form>
+
+            {isSupabaseAuthEnabled && (
+              <>
+                <div className="or-divider">
+                  <span>atau masuk dengan Google</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-google btn-google-lg"
+                  disabled={authLoading}
+                  onClick={handleGoogleLogin}
+                >
+                  <GoogleMark />
+                  <span>Lanjutkan dengan Akun Google (Gmail)</span>
+                </button>
+              </>
+            )}
+
+            <div className="modal-alt-foot">
+              <span>Belum punya akun mahasiswa?</span>
+              <button
+                type="button"
+                className="text-link-btn"
+                onClick={() => {
+                  setShowAuthModal(false);
+                  setFormName('');
+                  setFormEmail('');
+                  setFormPassword('');
+                  setFormError('');
+                  setShowBiodataModal(true);
+                }}
+              >
+                Daftar Sekarang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Account / Biodata Modal */}
       {showBiodataModal && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <div className="modal-card">
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 14,
-              }}
-            >
-              <h2 style={{ fontSize: 18, fontWeight: 700 }}>Buat Akun Ruang Antara</h2>
+            <div className="modal-header">
+              <div>
+                <h2 className="modal-title">
+                  {authUser ? 'Lengkapi Profil Kampus' : 'Buat Akun Ruang Antara'}
+                </h2>
+                <p className="modal-sub">
+                  {authUser
+                    ? `Terhubung sebagai ${authUser.email}`
+                    : 'Lengkapi data kampus dan kontak pribadimu'}
+                </p>
+              </div>
               <button
                 onClick={() => setShowBiodataModal(false)}
-                className="btn-soft"
-                style={{ padding: 6 }}
-                aria-label="Tutup modal"
+                className="modal-close"
+                aria-label="Tutup"
               >
                 <X size={16} />
               </button>
@@ -1590,105 +1830,153 @@ export default function App() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="biodata-college">
-                  Asal Kampus
+                <label className="form-label" htmlFor="biodata-email">
+                  Email Gmail <span className="form-optional">(Wajib · 1 Gmail = 1 Akun)</span>
                 </label>
-                <select
-                  id="biodata-college"
+                <p className="form-hint">
+                  Seluruh data mahasiswa (profil, koneksi, kontak) terkait pada satu alamat Gmail ini.
+                </p>
+                <input
+                  id="biodata-email"
                   className="form-control"
+                  type="email"
                   required
-                  value={formCollege}
-                  onChange={(e) => {
-                    setFormCollege(e.target.value as College | '');
-                    setFormMajor('');
-                  }}
-                >
-                  <option value="">-- Pilih salah satu dari 5 kampus --</option>
-                  {colleges.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="nama@gmail.com"
+                  disabled={Boolean(authUser?.email)}
+                  value={authUser?.email || formEmail}
+                  onChange={(e) => setFormEmail(e.target.value)}
+                />
               </div>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="biodata-major">
-                  Program Studi / Jurusan
-                </label>
-                <select
-                  id="biodata-major"
-                  className="form-control"
-                  required
-                  disabled={!formCollege}
-                  value={formMajor}
-                  onChange={(e) => setFormMajor(e.target.value)}
-                >
-                  <option value="">
-                    {formCollege ? '-- Pilih jurusan --' : '-- Pilih kampus dulu --'}
-                  </option>
-                  {availableFormMajors.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+              {!authToken && (
+                <div className="form-group">
+                  <label className="form-label" htmlFor="biodata-password">
+                    Password <span className="form-optional">(Min. 6 karakter)</span>
+                  </label>
+                  <input
+                    id="biodata-password"
+                    className="form-control"
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="Buat password untuk login dengan Gmail"
+                    value={formPassword}
+                    onChange={(e) => setFormPassword(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="biodata-college">
+                    Asal Kampus
+                  </label>
+                  <select
+                    id="biodata-college"
+                    className="form-control"
+                    required
+                    value={formCollege}
+                    onChange={(e) => {
+                      setFormCollege(e.target.value as College | '');
+                      setFormMajor('');
+                    }}
+                  >
+                    <option value="">— Pilih kampus —</option>
+                    {colleges.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="biodata-major">
+                    Jurusan
+                  </label>
+                  <select
+                    id="biodata-major"
+                    className="form-control"
+                    required
+                    disabled={!formCollege}
+                    value={formMajor}
+                    onChange={(e) => setFormMajor(e.target.value)}
+                  >
+                    <option value="">
+                      {formCollege ? '— Pilih jurusan —' : '— Pilih kampus dulu —'}
                     </option>
-                  ))}
-                </select>
+                    {availableFormMajors.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="form-group">
                 <label className="form-label" htmlFor="biodata-desc">
-                  Deskripsi (Opsional)
+                  Deskripsi <span className="form-optional">(Opsional)</span>
                 </label>
                 <p className="form-hint">
-                  Tidak wajib diisi. Jika dikosongkan akan tampil sebagai{' '}
+                  Jika dikosongkan akan tampil sebagai{' '}
                   <em>&quot;this user doesnt have any description yet&quot;</em>.
                 </p>
                 <textarea
                   id="biodata-desc"
                   className="form-control"
                   rows={3}
-                  placeholder="Opsional: tulis keahlian, topik yang ingin dipelajari, atau gaya belajarmu..."
+                  placeholder="Keahlian, mata kuliah yang sedang didalami, atau gaya belajarmu..."
                   value={formDesc}
                   onChange={(e) => setFormDesc(e.target.value)}
                 />
               </div>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="biodata-wa">
-                  Nomor WhatsApp (Privat)
-                </label>
-                <input
-                  id="biodata-wa"
-                  className="form-control"
-                  type="text"
-                  placeholder="cth. +62 812-3456-7890"
-                  value={formWhatsapp}
-                  onChange={(e) => setFormWhatsapp(e.target.value)}
-                />
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="biodata-wa">
+                    WhatsApp <span className="form-optional">(Angka saja · Privat)</span>
+                  </label>
+                  <input
+                    id="biodata-wa"
+                    className="form-control"
+                    type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="089234567890"
+                    value={formWhatsapp}
+                    onChange={(e) => setFormWhatsapp(sanitizeDigitsOnly(e.target.value))}
+                  />
+                  {formWhatsapp && (
+                    <div className="wa-preview-tag">
+                      Format: <strong>{formatWhatsAppPreview(formWhatsapp)}</strong>
+                    </div>
+                  )}
+                </div>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="biodata-ig">
+                    Instagram <span className="form-optional">(Privat)</span>
+                  </label>
+                  <input
+                    id="biodata-ig"
+                    className="form-control"
+                    type="text"
+                    placeholder="@username"
+                    value={formInstagram}
+                    onChange={(e) => setFormInstagram(e.target.value)}
+                  />
+                </div>
               </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="biodata-ig">
-                  Instagram (Privat)
-                </label>
-                <input
-                  id="biodata-ig"
-                  className="form-control"
-                  type="text"
-                  placeholder="cth. @sarah.itb"
-                  value={formInstagram}
-                  onChange={(e) => setFormInstagram(e.target.value)}
-                />
-                <p className="form-hint" style={{ marginTop: 6 }}>
-                  <Lock size={11} style={{ verticalAlign: 'middle' }} /> WA &amp; IG hanya dibuka setelah permintaan teman diterima.
-                </p>
-              </div>
+              <p className="form-hint" style={{ marginBottom: 16 }}>
+                <Lock size={11} style={{ verticalAlign: 'middle' }} /> WA &amp; IG hanya
+                dibuka setelah permintaan teman diterima.
+              </p>
 
               <button
                 type="submit"
                 className="btn-primary"
                 disabled={submitting}
-                style={{ width: '100%', padding: '10px 16px' }}
+                style={{ width: '100%', padding: '11px 16px' }}
               >
                 {submitting ? 'Menyimpan...' : 'Simpan & Masuk ke Ruang Antara'}
               </button>
@@ -1697,18 +1985,186 @@ export default function App() {
         </div>
       )}
 
+      {/* Edit Profile Modal */}
+      {showEditModal && currentUser && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <div className="modal-header">
+              <div>
+                <h2 className="modal-title">Edit Profil</h2>
+                <p className="modal-sub">Perbarui biodata dan detail kontak pribadimu</p>
+              </div>
+              <button
+                onClick={() => setShowEditModal(false)}
+                className="modal-close"
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {editError && <div className="error-banner">{editError}</div>}
+
+            <form onSubmit={handleEditProfile}>
+              <div className="form-group">
+                <label className="form-label" htmlFor="edit-name">
+                  Nama Lengkap
+                </label>
+                <input
+                  id="edit-name"
+                  className="form-control"
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="edit-email">
+                  Email Gmail <span className="form-optional">(Terkait Akun)</span>
+                </label>
+                <input
+                  id="edit-email"
+                  className="form-control"
+                  type="email"
+                  required
+                  placeholder="nama@gmail.com"
+                  disabled={Boolean(authUser?.email && currentUser.email === authUser.email)}
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                />
+              </div>
+
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="edit-college">
+                    Kampus
+                  </label>
+                  <select
+                    id="edit-college"
+                    className="form-control"
+                    required
+                    value={editCollege}
+                    onChange={(e) => {
+                      const nextCol = e.target.value as College | '';
+                      setEditCollege(nextCol);
+                      const majors = nextCol ? majorsByCollege[nextCol] ?? [] : [];
+                      setEditMajor(majors[0] ?? '');
+                    }}
+                  >
+                    {colleges.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="edit-major">
+                    Jurusan
+                  </label>
+                  <select
+                    id="edit-major"
+                    className="form-control"
+                    required
+                    value={editMajor}
+                    onChange={(e) => setEditMajor(e.target.value)}
+                  >
+                    {availableEditMajors.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="edit-desc">
+                  Deskripsi <span className="form-optional">(Opsional)</span>
+                </label>
+                <textarea
+                  id="edit-desc"
+                  className="form-control"
+                  rows={3}
+                  placeholder="Keahlian, topik yang ingin dipelajari, atau gaya belajarmu..."
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                />
+              </div>
+
+              <div className="form-row">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="edit-wa">
+                    WhatsApp <span className="form-optional">(Angka saja · Privat)</span>
+                  </label>
+                  <input
+                    id="edit-wa"
+                    className="form-control"
+                    type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="089234567890"
+                    value={editWhatsapp}
+                    onChange={(e) => setEditWhatsapp(sanitizeDigitsOnly(e.target.value))}
+                  />
+                  {editWhatsapp && (
+                    <div className="wa-preview-tag">
+                      Format: <strong>{formatWhatsAppPreview(editWhatsapp)}</strong>
+                    </div>
+                  )}
+                </div>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label" htmlFor="edit-ig">
+                    Instagram <span className="form-optional">(Privat)</span>
+                  </label>
+                  <input
+                    id="edit-ig"
+                    className="form-control"
+                    type="text"
+                    placeholder="@username"
+                    value={editInstagram}
+                    onChange={(e) => setEditInstagram(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn-soft"
+                  onClick={() => setShowEditModal(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={editSubmitting}
+                >
+                  {editSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Delete Account Confirmation Modal */}
       {showDeleteModal && currentUser && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card" style={{ maxWidth: 420 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>
-              Hapus Akun {currentUser.name}?
+          <div className="modal-card" style={{ maxWidth: 400 }}>
+            <h2 className="modal-title" style={{ marginBottom: 8 }}>
+              Hapus Akun?
             </h2>
             <p style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginBottom: 16 }}>
-              Akun <strong>{currentUser.name}</strong> ({currentUser.college}) akan dihapus permanen dan tidak akan muncul lagi di daftar Buddies.
+              Akun <strong>{currentUser.name}</strong> ({currentUser.college}) akan dihapus
+              permanen dan tidak akan muncul lagi di daftar Buddies.
             </p>
             {deleteError && <div className="error-banner">{deleteError}</div>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <div className="modal-footer">
               <button
                 className="btn-soft"
                 disabled={deletingAccount}
@@ -1721,7 +2177,7 @@ export default function App() {
                 disabled={deletingAccount}
                 onClick={handleDeleteCurrentAccount}
               >
-                <Trash2 size={14} />
+                <Trash2 size={13} />
                 {deletingAccount ? 'Menghapus...' : 'Ya, Hapus Akun'}
               </button>
             </div>

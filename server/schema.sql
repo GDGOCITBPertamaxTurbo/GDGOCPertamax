@@ -1,10 +1,13 @@
--- Supabase Schema for Ruang Antara (Cross-Campus Study Buddy, Chat & Event News)
+-- Supabase Schema for Ruang Antara (Cross-Campus Study Buddy & Event News)
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. Student Profiles
+-- 1. Student Profiles (optionally linked to Supabase Auth Google/Gmail account)
 CREATE TABLE IF NOT EXISTS profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL,
+  email TEXT UNIQUE,
+  password_hash TEXT,
   name TEXT NOT NULL,
   college TEXT NOT NULL CHECK (college IN ('ITB', 'PENS', 'UNAIR', 'Universitas Jember', 'ITS')),
   major TEXT NOT NULL,
@@ -15,7 +18,14 @@ CREATE TABLE IF NOT EXISTS profiles (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. Friend Requests (controls contact privacy & auto-unlocks DM)
+-- Idempotent migration for existing deployments
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS email TEXT UNIQUE;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_category_check;
+ALTER TABLE events ADD CONSTRAINT events_category_check CHECK (category IN ('Hackathon', 'Bootcamp', 'Scholarship', 'Competition'));
+
+-- 2. Friend Requests (controls contact privacy)
 CREATE TABLE IF NOT EXISTS friend_requests (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   sender_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -41,39 +51,14 @@ CREATE TABLE IF NOT EXISTS events (
   scraped_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4. Global All-Chat Messages
-CREATE TABLE IF NOT EXISTS all_messages (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  sender_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  content TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- 5. Personal DM Threads (requires acceptance if users are not yet friends)
-CREATE TABLE IF NOT EXISTS direct_threads (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  sender_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  receiver_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (sender_id, receiver_id)
-);
-
--- 6. Personal DM Messages
-CREATE TABLE IF NOT EXISTS direct_messages (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  thread_id UUID NOT NULL REFERENCES direct_threads(id) ON DELETE CASCADE,
-  sender_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  content TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
 CREATE INDEX IF NOT EXISTS idx_profiles_college_major ON profiles(college, major);
+CREATE INDEX IF NOT EXISTS idx_profiles_auth_user_id ON profiles(auth_user_id);
+CREATE INDEX IF NOT EXISTS idx_profiles_email ON profiles(email);
 CREATE INDEX IF NOT EXISTS idx_friend_requests_users ON friend_requests(sender_id, receiver_id, status);
 CREATE INDEX IF NOT EXISTS idx_events_category ON events(category);
-CREATE INDEX IF NOT EXISTS idx_all_messages_created ON all_messages(created_at);
-CREATE INDEX IF NOT EXISTS idx_direct_messages_thread ON direct_messages(thread_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_events_scope ON events(scope);
+CREATE INDEX IF NOT EXISTS idx_events_scraped_at ON events(scraped_at DESC);
 
 GRANT USAGE ON SCHEMA public TO service_role, anon, authenticated;
-GRANT ALL ON TABLE profiles, friend_requests, events, all_messages, direct_threads, direct_messages TO service_role;
+GRANT ALL ON TABLE profiles, friend_requests, events TO service_role;
+GRANT SELECT ON TABLE events TO anon, authenticated;
