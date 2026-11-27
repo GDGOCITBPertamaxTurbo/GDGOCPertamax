@@ -37,16 +37,16 @@ function inferScope(text: string): EventScope {
     lower.includes('mext') ||
     lower.includes('australia') ||
     lower.includes('korea') ||
-    lower.includes('japan')
+    lower.includes('japan') ||
+    lower.includes('kaust') ||
+    lower.includes('kfupm')
   ) {
     return 'International';
   }
   if (
     lower.includes('jawa timur') ||
     lower.includes('east java') ||
-    lower.includes('surabaya') ||
-    lower.includes('bandung') ||
-    lower.includes('jakarta') ||
+    lower.includes('pemprov dki') ||
     lower.includes('regional')
   ) {
     return 'Regional';
@@ -54,15 +54,11 @@ function inferScope(text: string): EventScope {
   return 'National';
 }
 
-function inferModeAndLocation(text: string): { mode: EventMode; location_detail: string } {
-  const lower = text.toLowerCase();
-  if (lower.includes('online') || lower.includes('virtual') || lower.includes('remote') || lower.includes('daring')) {
-    return { mode: 'Online', location_detail: 'Online' };
-  }
-  if (lower.includes('jakarta')) return { mode: 'Offline', location_detail: 'Jakarta, Indonesia' };
-  if (lower.includes('bandung')) return { mode: 'Offline', location_detail: 'Bandung, Indonesia' };
-  if (lower.includes('surabaya')) return { mode: 'Offline', location_detail: 'Surabaya, Indonesia' };
-  return { mode: 'Online', location_detail: 'Online' };
+function inferCompetitionCategory(title: string): EventCategory {
+  const lower = title.toLowerCase();
+  if (/hackathon|hack\b|coding challenge/i.test(lower)) return 'Hackathon';
+  if (/bootcamp|camp\b|academy|pijak/i.test(lower)) return 'Bootcamp';
+  return 'Competition';
 }
 
 interface DevpostHackathon {
@@ -82,7 +78,7 @@ async function scrapeDevpostHackathons(): Promise<EventItem[]> {
   });
 
   const list = res.data.hackathons ?? [];
-  return list.slice(0, 5).map((h) => {
+  return list.slice(0, 4).map((h) => {
     const loc = h.displayed_location?.location?.trim() || 'Online';
     const isOnline = loc.toLowerCase() === 'online';
     return {
@@ -102,6 +98,91 @@ async function scrapeDevpostHackathons(): Promise<EventItem[]> {
   });
 }
 
+async function scrapeInfoLombaId(): Promise<EventItem[]> {
+  const baseUrl = 'https://infolomba.id/';
+  const now = new Date().toISOString();
+  const res = await axios.get<string>(baseUrl, {
+    timeout: 8000,
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+
+  const $ = cheerio.load(res.data);
+  const seen = new Set<string>();
+  const results: EventItem[] = [];
+
+  $('a[href^="info-"]').each((_i, el) => {
+    if (results.length >= 10) return;
+    const href = $(el).attr('href')?.trim() || '';
+    const title = $(el).text().replace(/\s+/g, ' ').trim();
+    if (!href || !title || title.length < 5 || seen.has(href)) return;
+    seen.add(href);
+
+    const fullUrl = `https://infolomba.id/${href}`;
+    const yearMatch = title.match(/(202[5-9]|203[0-9])/);
+    const scope = /international|internasional|global/i.test(title) ? 'International' : 'National';
+
+    results.push({
+      id: makeId(fullUrl, title),
+      title,
+      category: inferCompetitionCategory(title),
+      registration_date: yearMatch
+        ? `Pendaftaran ${yearMatch[1]} (cek info resmi)`
+        : 'Pendaftaran Dibuka (cek info resmi)',
+      is_free: true,
+      price: 'Lihat Ketentuan Penyelenggara',
+      scope,
+      mode: /expo|cup|festival/i.test(title) ? 'Offline' : 'Online',
+      location_detail: /expo|cup|festival/i.test(title) ? 'Indonesia (Nasional)' : 'Online / Hybrid (Indonesia)',
+      source_url: fullUrl,
+      source_name: 'InfoLomba.id',
+      scraped_at: now,
+    });
+  });
+
+  return results;
+}
+
+async function scrapeDicodingFeed(): Promise<EventItem[]> {
+  const feedUrl = 'https://www.dicoding.com/blog/feed/';
+  const now = new Date().toISOString();
+  const res = await axios.get<string>(feedUrl, {
+    timeout: 8000,
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+
+  const $ = cheerio.load(res.data, { xmlMode: true });
+  const results: EventItem[] = [];
+
+  $('item').each((_i, el) => {
+    if (results.length >= 4) return;
+    const title = $(el).find('title').first().text().trim();
+    const link = $(el).find('link').first().text().trim();
+    const desc = $(el).find('description').first().text().replace(/<[^>]+>/g, ' ').trim();
+    const combined = `${title} ${desc}`;
+
+    if (!title || !link || !link.startsWith('http')) return;
+    if (!/camp|bootcamp|challenge|hackathon|beasiswa|pijak|bangkit|lomba/i.test(combined)) return;
+
+    const yearMatch = title.match(/(202[5-9]|203[0-9])/);
+    results.push({
+      id: makeId(link, title),
+      title,
+      category: /challenge|hackathon|lomba/i.test(combined) ? 'Competition' : 'Bootcamp',
+      registration_date: yearMatch ? `Batch ${yearMatch[1]} (cek Dicoding)` : 'Pendaftaran Terbuka (cek Dicoding)',
+      is_free: true,
+      price: 'Gratis / Beasiswa Pelatihan (cek detail)',
+      scope: 'National',
+      mode: 'Online',
+      location_detail: 'Online (Indonesia)',
+      source_url: link,
+      source_name: 'Dicoding Indonesia',
+      scraped_at: now,
+    });
+  });
+
+  return results;
+}
+
 async function scrapeScholarshipRss(feedUrl: string, sourceName: string): Promise<EventItem[]> {
   const now = new Date().toISOString();
   const res = await axios.get<string>(feedUrl, {
@@ -116,20 +197,20 @@ async function scrapeScholarshipRss(feedUrl: string, sourceName: string): Promis
     const title = $(el).find('title').first().text().trim();
     const link = $(el).find('link').first().text().trim();
     const desc = $(el).find('description').first().text().replace(/<[^>]+>/g, ' ').trim();
-    const pubDate = $(el).find('pubDate').first().text().trim();
 
     if (!title || !link || !link.startsWith('http')) return;
 
     const combined = `${title} ${desc}`;
 
-    // Must be scholarship-related
     if (!/beasiswa|scholarship|fellowship|lpdp|bantuan|kuliah/i.test(combined)) return;
 
-    // Filter out content clearly aimed at SMA/SMP/SD level (not university students)
-    if (/\b(sma|smp|sd|sekolah menengah|high school|secondary school)\b/i.test(combined) &&
-        !/\b(mahasiswa|university|universitas|s1|s2|s3|sarjana|diploma)\b/i.test(combined)) return;
+    if (
+      /\b(sma|smp|sd|sekolah menengah|high school|secondary school)\b/i.test(combined) &&
+      !/\b(mahasiswa|university|universitas|s1|s2|s3|sarjana|diploma)\b/i.test(combined)
+    ) {
+      return;
+    }
 
-    // Try extracting a deadline/registration close date from text
     const datePatterns = [
       /(?:deadline|batas|pendaftaran|tutup|ditutup|hingga|sampai|closing)\s*:?\s*([0-9]{1,2}\s+[A-Za-z]+\s+20[0-9]{2})/i,
       /([0-9]{1,2}\s+(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember)\s+20[0-9]{2})/i,
@@ -138,10 +219,12 @@ async function scrapeScholarshipRss(feedUrl: string, sourceName: string): Promis
     let registrationDate = '';
     for (const pat of datePatterns) {
       const m = combined.match(pat);
-      if (m) { registrationDate = `Until ${m[1]}`; break; }
+      if (m) {
+        registrationDate = `Until ${m[1]}`;
+        break;
+      }
     }
 
-    // If no deadline found, extract year from title for context
     if (!registrationDate) {
       const yearMatch = title.match(/(202[5-9]|203[0-9])/);
       registrationDate = yearMatch
@@ -168,7 +251,19 @@ async function scrapeScholarshipRss(feedUrl: string, sourceName: string): Promis
   return results;
 }
 
-const VERIFIED_BOOTCAMP_AND_PORTAL_FALLBACKS: Omit<EventItem, 'id' | 'scraped_at'>[] = [
+const VERIFIED_NATIONAL_AND_PORTAL_FALLBACKS: Omit<EventItem, 'id' | 'scraped_at'>[] = [
+  {
+    title: 'COMPFEST UI — Kompetisi IT & Hackathon Mahasiswa Nasional',
+    category: 'Competition',
+    registration_date: 'Siklus Tahunan (cek portal resmi)',
+    is_free: true,
+    price: 'Gratis / Biaya Registrasi Tim (cek portal)',
+    scope: 'National',
+    mode: 'Online',
+    location_detail: 'Online & Kampus UI Depok',
+    source_url: 'https://compfest.id/',
+    source_name: 'COMPFEST UI',
+  },
   {
     title: 'Hacktiv8 Full Stack JavaScript Immersive Bootcamp',
     category: 'Bootcamp',
@@ -192,6 +287,18 @@ const VERIFIED_BOOTCAMP_AND_PORTAL_FALLBACKS: Omit<EventItem, 'id' | 'scraped_at
     location_detail: 'Online (Live Mentoring)',
     source_url: 'https://www.binaracademy.com/',
     source_name: 'Binar Academy',
+  },
+  {
+    title: 'Dicoding Challenge & Developer Event Nasional',
+    category: 'Competition',
+    registration_date: 'Ongoing Monthly Challenges',
+    is_free: true,
+    price: 'Gratis',
+    scope: 'National',
+    mode: 'Online',
+    location_detail: 'Online (Nasional Indonesia)',
+    source_url: 'https://www.dicoding.com/',
+    source_name: 'Dicoding Indonesia',
   },
   {
     title: 'Google Developer Student Clubs Solution Challenge',
@@ -229,9 +336,12 @@ export async function runEventScraper(): Promise<{
   const sourcesChecked: string[] = [];
 
   const tasks = [
+    { name: 'InfoLomba.id (Nasional)', fn: scrapeInfoLombaId },
+    { name: 'Dicoding Blog RSS (Nasional)', fn: scrapeDicodingFeed },
     { name: 'Devpost API', fn: scrapeDevpostHackathons },
     { name: 'IndBeasiswa RSS', fn: () => scrapeScholarshipRss('https://www.indbeasiswa.com/feed/', 'IndBeasiswa') },
     { name: 'Beasiswa.id RSS', fn: () => scrapeScholarshipRss('https://beasiswa.id/feed/', 'Beasiswa.id') },
+    { name: 'SeputarKuliah RSS', fn: () => scrapeScholarshipRss('https://seputarkuliah.com/feed/', 'SeputarKuliah') },
   ];
 
   await Promise.allSettled(
@@ -249,8 +359,7 @@ export async function runEventScraper(): Promise<{
 
   const liveScrapedCount = candidates.length;
 
-  // Add verified bootcamp & official portals
-  for (const fb of VERIFIED_BOOTCAMP_AND_PORTAL_FALLBACKS) {
+  for (const fb of VERIFIED_NATIONAL_AND_PORTAL_FALLBACKS) {
     candidates.push({
       ...fb,
       id: makeId(fb.source_url, fb.title),
@@ -258,10 +367,9 @@ export async function runEventScraper(): Promise<{
     });
   }
 
-  // Deduplicate by ID
   const deduped = Array.from(new Map(candidates.map((e) => [e.id, e])).values());
 
-  // Verify every single URL actually resolves (HTTP 2xx/3xx) so broken links are never returned
+  // Verify every URL resolves (HTTP 2xx/3xx) so broken links are never returned
   const verifiedChecks = await Promise.all(
     deduped.map(async (ev) => ({
       ev,

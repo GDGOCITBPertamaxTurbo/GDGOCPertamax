@@ -16,6 +16,8 @@ export const app = express();
 app.use(cors());
 app.use(express.json());
 
+const DEFAULT_EMPTY_DESCRIPTION = 'this user doesnt have any description yet';
+
 function toPublicProfile(
   profile: Profile,
   viewerId: string | undefined,
@@ -122,23 +124,22 @@ app.post('/api/profiles', async (req, res) => {
         error: `Major "${major}" is not valid for ${college}`,
       });
     }
-    if (!description || typeof description !== 'string' || description.trim().length < 10) {
-      return res.status(400).json({
-        error: 'Please enter a description (at least 10 characters) covering subjects you are good at, subjects you need help with, and your character.',
-      });
-    }
     if (!String(whatsapp).trim() && !String(instagram).trim()) {
       return res.status(400).json({
         error: 'Please provide at least a WhatsApp number or an Instagram tag so accepted buddies can contact you.',
       });
     }
 
-    const palette = ['#8B5CF6', '#EC4899', '#F97316', '#6366F1', '#10B981'];
+    const trimmedDescription = typeof description === 'string' ? description.trim() : '';
+    const finalDescription =
+      trimmedDescription.length > 0 ? trimmedDescription : DEFAULT_EMPTY_DESCRIPTION;
+
+    const palette = ['#0F766E', '#1D4ED8', '#B45309', '#9F1239', '#374151'];
     const profile = await db.createProfile({
       name: name.trim(),
       college,
       major,
-      description: description.trim(),
+      description: finalDescription,
       whatsapp: String(whatsapp).trim(),
       instagram: String(instagram).trim(),
       avatar_color: avatar_color || palette[Math.floor(Math.random() * palette.length)],
@@ -148,6 +149,29 @@ app.post('/api/profiles', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to create profile' });
+  }
+});
+
+app.delete('/api/profiles/:id', async (req, res) => {
+  try {
+    const viewerId = req.header('x-user-id')?.trim();
+    const targetId = req.params.id;
+    if (!viewerId) {
+      return res.status(400).json({ error: 'x-user-id header is required' });
+    }
+    if (viewerId !== targetId) {
+      return res.status(403).json({ error: 'You can only delete your own account' });
+    }
+
+    const deleted = await db.deleteProfile(targetId);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Profile not found' });
+    }
+
+    res.json({ deleted: true, id: targetId });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete profile' });
   }
 });
 
@@ -206,6 +230,15 @@ app.patch('/api/friend-requests/:id', async (req, res) => {
     }
     const updated = await db.updateFriendRequestStatus(req.params.id, status);
     if (!updated) return res.status(404).json({ error: 'Friend request not found' });
+
+    // Becoming friends automatically unlocks any pending DM thread between them
+    if (status === 'accepted') {
+      const thread = await db.getDirectThreadBetween(updated.sender_id, updated.receiver_id);
+      if (thread && thread.status === 'pending') {
+        await db.updateDirectThreadStatus(thread.id, 'accepted');
+      }
+    }
+
     res.json({ request: updated });
   } catch (err) {
     console.error(err);
@@ -213,6 +246,240 @@ app.patch('/api/friend-requests/:id', async (req, res) => {
   }
 });
 
+// --- Global All Chat ---
+app.get('/api/chat/all', async (_req, res) => {
+  try {
+    const [messages, profiles] = await Promise.all([db.getAllMessages(), db.getProfiles()]);
+    const profileMap = new Map(profiles.map((p) => [p.id, p]));
+
+    const enriched = messages
+      .filter((m) => profileMap.has(m.sender_id))
+      .map((m) => {
+        const sender = profileMap.get(m.sender_id)!;
+        return {
+          ...m,
+          sender_name: sender.name,
+          sender_college: sender.college,
+          sender_avatar_color: sender.avatar_color,
+        };
+      });
+
+    res.json({ messages: enriched });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load all-chat messages' });
+  }
+});
+
+app.post('/api/chat/all', async (req, res) => {
+  try {
+    const senderId = req.header('x-user-id')?.trim();
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+    if (!senderId) return res.status(400).json({ error: 'x-user-id header is required' });
+    if (!content) return res.status(400).json({ error: 'Message content cannot be empty' });
+
+    const sender = await db.getProfileById(senderId);
+    if (!sender) return res.status(404).json({ error: 'Sender profile not found' });
+
+    const created = await db.createAllMessage(senderId, content);
+    res.status(201).json({
+      message: {
+        ...created,
+        sender_name: sender.name,
+        sender_college: sender.college,
+        sender_avatar_color: sender.avatar_color,
+      },
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to send message' });
+  }
+});
+
+// --- Personal DM Chat ---
+app.get('/api/chat/direct', async (req, res) => {
+  try {
+    const viewerId = req.header('x-user-id')?.trim();
+    if (!viewerId) return res.status(400).json({ error: 'x-user-id header is required' });
+
+    const [threads, profiles, friendRequests] = await Promise.all([
+      db.getDirectThreadsForUser(viewerId),
+      db.getProfiles(),
+      db.getFriendRequestsForUser(viewerId),
+    ]);
+
+    const profileMap = new Map(profiles.map((p) => [p.id, p]));
+
+    const summaries = await Promise.all(
+      threads.map(async (t) => {
+        const partnerId = t.sender_id === viewerId ? t.receiver_id : t.sender_id;
+        const partner = profileMap.get(partnerId);
+        if (!partner) return null;
+
+        const isFriend = friendRequests.some(
+          (r) =>
+            r.status === 'accepted' &&
+            ((r.sender_id === viewerId && r.receiver_id === partnerId) ||
+              (r.sender_id === partnerId && r.receiver_id === viewerId))
+        );
+
+        const messages = await db.getDirectMessages(t.id);
+        const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+        const effectiveStatus = isFriend ? 'accepted' : t.status;
+        const direction = t.receiver_id === viewerId ? 'incoming' : 'outgoing';
+
+        return {
+          id: t.id,
+          partner_id: partnerId,
+          partner_profile: toPublicProfile(partner, viewerId, friendRequests),
+          is_friend: isFriend,
+          status: effectiveStatus,
+          direction,
+          requires_acceptance: !isFriend && t.status === 'pending' && t.receiver_id === viewerId,
+          last_message: lastMessage,
+          created_at: t.created_at,
+          updated_at: t.updated_at,
+        };
+      })
+    );
+
+    res.json({ threads: summaries.filter(Boolean) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load direct chat threads' });
+  }
+});
+
+app.get('/api/chat/direct/:partnerId/messages', async (req, res) => {
+  try {
+    const viewerId = req.header('x-user-id')?.trim();
+    const { partnerId } = req.params;
+    if (!viewerId) return res.status(400).json({ error: 'x-user-id header is required' });
+
+    const [partner, isFriend, thread] = await Promise.all([
+      db.getProfileById(partnerId),
+      db.areFriends(viewerId, partnerId),
+      db.getDirectThreadBetween(viewerId, partnerId),
+    ]);
+
+    if (!partner) return res.status(404).json({ error: 'Partner profile not found' });
+
+    if (!thread) {
+      return res.json({
+        thread: {
+          id: null,
+          partner_id: partnerId,
+          is_friend: isFriend,
+          status: isFriend ? 'accepted' : 'none',
+          direction: 'outgoing',
+          requires_acceptance: false,
+        },
+        messages: [],
+      });
+    }
+
+    const messages = await db.getDirectMessages(thread.id);
+    const effectiveStatus = isFriend ? 'accepted' : thread.status;
+
+    res.json({
+      thread: {
+        id: thread.id,
+        partner_id: partnerId,
+        is_friend: isFriend,
+        status: effectiveStatus,
+        direction: thread.receiver_id === viewerId ? 'incoming' : 'outgoing',
+        requires_acceptance: !isFriend && thread.status === 'pending' && thread.receiver_id === viewerId,
+      },
+      messages,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load direct messages' });
+  }
+});
+
+app.post('/api/chat/direct/:partnerId/messages', async (req, res) => {
+  try {
+    const senderId = req.header('x-user-id')?.trim();
+    const { partnerId } = req.params;
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+
+    if (!senderId) return res.status(400).json({ error: 'x-user-id header is required' });
+    if (!partnerId || partnerId === senderId) {
+      return res.status(400).json({ error: 'Valid partnerId is required' });
+    }
+    if (!content) return res.status(400).json({ error: 'Message content cannot be empty' });
+
+    const [sender, partner, isFriend] = await Promise.all([
+      db.getProfileById(senderId),
+      db.getProfileById(partnerId),
+      db.areFriends(senderId, partnerId),
+    ]);
+    if (!sender || !partner) {
+      return res.status(404).json({ error: 'Profile not found' });
+    }
+
+    let thread = await db.getDirectThreadBetween(senderId, partnerId);
+
+    if (!thread) {
+      // Friends start immediately as accepted; non-friends start as pending message request
+      thread = await db.createDirectThread(senderId, partnerId, isFriend ? 'accepted' : 'pending');
+    } else if (isFriend && thread.status !== 'accepted') {
+      thread = (await db.updateDirectThreadStatus(thread.id, 'accepted')) ?? thread;
+    }
+
+    if (!isFriend) {
+      if (thread.status === 'declined') {
+        return res.status(403).json({
+          error: 'Permintaan pesan ditolak oleh penerima.',
+        });
+      }
+      if (thread.status === 'pending' && thread.receiver_id === senderId) {
+        return res.status(403).json({
+          error: 'Terima (Acc) permintaan pesan terlebih dahulu sebelum membalas.',
+        });
+      }
+    }
+
+    const message = await db.createDirectMessage(thread.id, senderId, content);
+    res.status(201).json({
+      thread: {
+        ...thread,
+        is_friend: isFriend,
+        status: isFriend ? 'accepted' : thread.status,
+      },
+      message,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to send direct message' });
+  }
+});
+
+app.patch('/api/chat/direct/:threadId', async (req, res) => {
+  try {
+    const viewerId = req.header('x-user-id')?.trim();
+    const { status } = req.body ?? {};
+    if (!viewerId) return res.status(400).json({ error: 'x-user-id header is required' });
+    if (status !== 'accepted' && status !== 'declined') {
+      return res.status(400).json({ error: 'status must be "accepted" or "declined"' });
+    }
+
+    const existing = await db.getDirectThreadById(req.params.threadId);
+    if (!existing) return res.status(404).json({ error: 'Chat thread not found' });
+    if (existing.receiver_id !== viewerId) {
+      return res.status(403).json({ error: 'Only the recipient can accept or decline this message request' });
+    }
+
+    const updated = await db.updateDirectThreadStatus(existing.id, status);
+    res.json({ thread: updated });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update direct chat thread' });
+  }
+});
+
+// --- Events ---
 app.get('/api/events', async (req, res) => {
   try {
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
@@ -264,7 +531,6 @@ if (isDirectRun) {
   const port = Number(process.env.PORT || 4000);
   app.listen(port, async () => {
     console.log(`[Server] Running on http://localhost:${port}`);
-    // Initial background scrape on startup
     try {
       const result = await runEventScraper();
       await db.replaceEvents(result.events);

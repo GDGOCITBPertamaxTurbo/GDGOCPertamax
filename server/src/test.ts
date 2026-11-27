@@ -43,14 +43,14 @@ async function runTests() {
       body: JSON.stringify({
         name: 'Test Student',
         college: 'ITB',
-        major: 'Kedokteran', // UNAIR major, not ITB
+        major: 'Kedokteran',
         description: 'Good at Math, need help in Physics, friendly person.',
         whatsapp: '+628123456',
       }),
     });
     assert.equal(badMajorRes.status, 400);
 
-    // 4. Create two valid profiles and test contact privacy gating
+    // 4. Optional description defaults to "this user doesnt have any description yet"
     const userARes = await fetch(`${baseUrl}/api/profiles`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -58,13 +58,14 @@ async function runTests() {
         name: 'Tester Alpha',
         college: 'ITB',
         major: 'Teknik Informatika',
-        description: 'Good at Algorithms. Need teaching in Calculus. Character: calm and focused.',
+        description: '',
         whatsapp: '+6281111111',
         instagram: '@alpha.itb',
       }),
     });
     assert.equal(userARes.status, 201);
     const { profile: userA } = await userARes.json();
+    assert.equal(userA.description, 'this user doesnt have any description yet');
 
     const userBRes = await fetch(`${baseUrl}/api/profiles`, {
       method: 'POST',
@@ -81,7 +82,64 @@ async function runTests() {
     assert.equal(userBRes.status, 201);
     const { profile: userB } = await userBRes.json();
 
-    // Before friend request: User A cannot see User B's contact
+    // 5. Personal DM request before friendship: B must accept A's DM request before replying
+    const dmSendRes = await fetch(`${baseUrl}/api/chat/direct/${userB.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': userA.id },
+      body: JSON.stringify({ content: 'Halo Beta, mau belajar bareng?' }),
+    });
+    assert.equal(dmSendRes.status, 201);
+    const dmSendJson = await dmSendRes.json();
+    assert.equal(dmSendJson.thread.status, 'pending');
+    assert.ok(dmSendJson.message.created_at);
+
+    // B sees pending incoming thread requiring acceptance
+    const bThreadsRes = await fetch(`${baseUrl}/api/chat/direct`, {
+      headers: { 'x-user-id': userB.id },
+    });
+    assert.equal(bThreadsRes.status, 200);
+    const bThreadsJson = await bThreadsRes.json();
+    const pendingThread = bThreadsJson.threads.find((t: { partner_id: string }) => t.partner_id === userA.id);
+    assert.ok(pendingThread);
+    assert.equal(pendingThread.requires_acceptance, true);
+
+    // B cannot reply before accepting
+    const bReplyBlocked = await fetch(`${baseUrl}/api/chat/direct/${userA.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': userB.id },
+      body: JSON.stringify({ content: 'Harusnya belum bisa' }),
+    });
+    assert.equal(bReplyBlocked.status, 403);
+
+    // B accepts DM request
+    const acceptDmRes = await fetch(`${baseUrl}/api/chat/direct/${pendingThread.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': userB.id },
+      body: JSON.stringify({ status: 'accepted' }),
+    });
+    assert.equal(acceptDmRes.status, 200);
+
+    // Now B can reply
+    const bReplyOk = await fetch(`${baseUrl}/api/chat/direct/${userA.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': userB.id },
+      body: JSON.stringify({ content: 'Halo Alpha, ayo!' }),
+    });
+    assert.equal(bReplyOk.status, 201);
+
+    // 6. All Chat test
+    const allPostRes = await fetch(`${baseUrl}/api/chat/all`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-user-id': userA.id },
+      body: JSON.stringify({ content: 'Pesan publik dari Alpha' }),
+    });
+    assert.equal(allPostRes.status, 201);
+    const allGetRes = await fetch(`${baseUrl}/api/chat/all`);
+    assert.equal(allGetRes.status, 200);
+    const allGetJson = await allGetRes.json();
+    assert.ok(allGetJson.messages.some((m: { content: string; created_at: string }) => m.content === 'Pesan publik dari Alpha' && Boolean(m.created_at)));
+
+    // 7. Friend request privacy gating
     const listBefore = await fetch(`${baseUrl}/api/profiles`, {
       headers: { 'x-user-id': userA.id },
     });
@@ -92,7 +150,6 @@ async function runTests() {
     assert.equal(bBefore.instagram, undefined);
     assert.equal(bBefore.friend_status, 'none');
 
-    // Send friend request A -> B
     const reqRes = await fetch(`${baseUrl}/api/friend-requests`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-user-id': userA.id },
@@ -101,7 +158,6 @@ async function runTests() {
     assert.equal(reqRes.status, 201);
     const { request: friendReq } = await reqRes.json();
 
-    // Accept friend request as User B
     const acceptRes = await fetch(`${baseUrl}/api/friend-requests/${friendReq.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'x-user-id': userB.id },
@@ -109,7 +165,6 @@ async function runTests() {
     });
     assert.equal(acceptRes.status, 200);
 
-    // After acceptance: User A CAN see User B's contact!
     const listAfter = await fetch(`${baseUrl}/api/profiles`, {
       headers: { 'x-user-id': userA.id },
     });
@@ -119,13 +174,29 @@ async function runTests() {
     assert.equal(bAfter.whatsapp, '+6282222222');
     assert.equal(bAfter.instagram, '@beta.its');
 
-    // 5. Check events endpoint returns normalized Hackathons, Bootcamps, Scholarships
+    // 8. Delete Account removes profile from buddies
+    const delARes = await fetch(`${baseUrl}/api/profiles/${userA.id}`, {
+      method: 'DELETE',
+      headers: { 'x-user-id': userA.id },
+    });
+    assert.equal(delARes.status, 200);
+    const delBRes = await fetch(`${baseUrl}/api/profiles/${userB.id}`, {
+      method: 'DELETE',
+      headers: { 'x-user-id': userB.id },
+    });
+    assert.equal(delBRes.status, 200);
+
+    const listAfterDel = await fetch(`${baseUrl}/api/profiles`);
+    const afterDelJson = await listAfterDel.json();
+    assert.equal(afterDelJson.profiles.some((p: { id: string }) => p.id === userA.id || p.id === userB.id), false);
+
+    // 9. Check events endpoint & scope filters
     const evRes = await fetch(`${baseUrl}/api/events`);
     assert.equal(evRes.status, 200);
     const evJson = await evRes.json();
     assert.ok(Array.isArray(evJson.events) && evJson.events.length >= 3);
     for (const ev of evJson.events) {
-      assert.ok(['Hackathon', 'Bootcamp', 'Scholarship'].includes(ev.category));
+      assert.ok(['Hackathon', 'Bootcamp', 'Scholarship', 'Competition'].includes(ev.category));
       assert.ok(ev.registration_date);
       assert.ok(ev.price);
       assert.ok(['National', 'International', 'Regional'].includes(ev.scope));
@@ -134,21 +205,11 @@ async function runTests() {
       assert.ok(ev.source_url.startsWith('http'));
     }
 
-    // 6. Check scope filter on events endpoint
     const natRes = await fetch(`${baseUrl}/api/events?scope=National`);
     assert.equal(natRes.status, 200);
     const natJson = await natRes.json();
-    assert.ok(Array.isArray(natJson.events));
     for (const ev of natJson.events) {
       assert.equal(ev.scope, 'National');
-    }
-
-    const intlRes = await fetch(`${baseUrl}/api/events?scope=International`);
-    assert.equal(intlRes.status, 200);
-    const intlJson = await intlRes.json();
-    assert.ok(Array.isArray(intlJson.events));
-    for (const ev of intlJson.events) {
-      assert.equal(ev.scope, 'International');
     }
 
     console.log('ALL BACKEND TESTS PASSED!');

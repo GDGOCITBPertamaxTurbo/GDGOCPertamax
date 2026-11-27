@@ -37,7 +37,7 @@ export interface FriendRequestRecord {
   created_at: string;
 }
 
-export type EventCategory = 'Hackathon' | 'Bootcamp' | 'Scholarship';
+export type EventCategory = 'Hackathon' | 'Bootcamp' | 'Scholarship' | 'Competition';
 export type EventScope = 'National' | 'International' | 'Regional';
 export type EventMode = 'Online' | 'Offline';
 
@@ -54,4 +54,30 @@ export interface EventItem {
   source_url: string;
   source_name: string;
   scraped_at: string;
+}
+
+export interface AllChatMessageRecord {
+  id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+}
+
+export type DirectThreadStatus = 'pending' | 'accepted' | 'declined';
+
+export interface DirectThreadRecord {
+  id: string;
+  sender_id: string;
+  receiver_id: string;
+  status: DirectThreadStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DirectMessageRecord {
+  id: string;
+  thread_id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
 }

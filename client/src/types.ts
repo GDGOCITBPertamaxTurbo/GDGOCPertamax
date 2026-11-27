@@ -31,7 +31,7 @@ export interface FriendRequestItem {
   other_profile: BuddyProfile | null;
 }
 
-export type EventCategory = 'Hackathon' | 'Bootcamp' | 'Scholarship';
+export type EventCategory = 'Hackathon' | 'Bootcamp' | 'Scholarship' | 'Competition';
 export type EventScope = 'National' | 'International' | 'Regional';
 export type EventMode = 'Online' | 'Offline';
 
@@ -48,4 +48,37 @@ export interface EventNewsItem {
   source_url: string;
   source_name: string;
   scraped_at: string;
+}
+
+export interface AllChatMessage {
+  id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+  sender_name: string;
+  sender_college: College;
+  sender_avatar_color: string;
+}
+
+export type DirectThreadStatus = 'none' | 'pending' | 'accepted' | 'declined';
+
+export interface DirectMessage {
+  id: string;
+  thread_id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+}
+
+export interface DirectThreadSummary {
+  id: string;
+  partner_id: string;
+  partner_profile: BuddyProfile;
+  is_friend: boolean;
+  status: Exclude<DirectThreadStatus, 'none'>;
+  direction: 'incoming' | 'outgoing';
+  requires_acceptance: boolean;
+  last_message: DirectMessage | null;
+  created_at: string;
+  updated_at: string;
 }
