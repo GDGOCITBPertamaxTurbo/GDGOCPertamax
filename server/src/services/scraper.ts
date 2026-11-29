@@ -7,6 +7,45 @@ function makeId(url: string, title: string): string {
   return crypto.createHash('sha1').update(`${url}::${title}`).digest('hex').slice(0, 16);
 }
 
+/**
+ * Scrape og:image / twitter:image from a URL.
+ * Returns the image URL string, or null if not found / on error.
+ */
+export async function fetchOgImage(url: string): Promise<string | null> {
+  try {
+    const res = await axios.get(url, {
+      timeout: 8000,
+      maxRedirects: 5,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      responseType: 'text',
+    });
+    const $ = cheerio.load(res.data as string);
+    const og =
+      $('meta[property="og:image"]').attr('content') ||
+      $('meta[property="og:image:secure_url"]').attr('content') ||
+      $('meta[property="og:image:url"]').attr('content') ||
+      $('meta[name="twitter:image"]').attr('content') ||
+      $('meta[name="twitter:image:src"]').attr('content') ||
+      $('link[rel="image_src"]').attr('href') ||
+      null;
+    if (!og) return null;
+    const trimmed = og.trim();
+    if (!trimmed) return null;
+    // Resolve relative URLs
+    if (trimmed.startsWith('/')) {
+      const base = new URL(url);
+      return `${base.origin}${trimmed}`;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
 async function verifyUrlReachable(url: string): Promise<boolean> {
   try {
     const res = await axios.get(url, {

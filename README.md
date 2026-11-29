@@ -45,7 +45,7 @@ Cross-Campus Study Buddy & Event News application.
 ```bash
 cd server
 npm install
-cp .env.example .env
+cp .env
 npm run dev
 ```
 

@@ -630,6 +630,35 @@ export class DatabaseService {
     this.saveLocal();
     return { syncedToSupabase: false, savedCount: deduped.length };
   }
+
+  /**
+   * Update thumbnail_url for a list of events (by id).
+   * Works with both Supabase and local fallback.
+   */
+  async updateEventThumbnails(events: Array<{ id: string; thumbnail_url: string | null }>): Promise<void> {
+    // Update local cache first
+    for (const { id, thumbnail_url } of events) {
+      const idx = this.localDb.events.findIndex((e) => e.id === id);
+      if (idx !== -1) {
+        this.localDb.events[idx].thumbnail_url = thumbnail_url;
+      }
+    }
+    this.saveLocal();
+
+    // Sync to Supabase
+    if (this.supabase) {
+      const results = await Promise.all(
+        events.map(({ id, thumbnail_url }) =>
+          this.supabase!.from('events').update({ thumbnail_url }).eq('id', id)
+        )
+      );
+      for (const r of results) {
+        if (r.error) {
+          console.error('[DB] Failed to update event thumbnail_url:', r.error.message);
+        }
+      }
+    }
+  }
 }
 
 export const db = new DatabaseService();

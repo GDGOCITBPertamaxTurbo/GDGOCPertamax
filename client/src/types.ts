@@ -56,4 +56,5 @@ export interface EventNewsItem {
   source_url: string;
   source_name: string;
   scraped_at: string;
+  thumbnail_url?: string | null;
 }

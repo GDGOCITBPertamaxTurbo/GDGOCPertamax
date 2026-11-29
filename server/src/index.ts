@@ -9,7 +9,7 @@ import {
   isValidMajorForCollege,
 } from './data/campuses.js';
 import { db } from './services/db.js';
-import { runEventScraper } from './services/scraper.js';
+import { runEventScraper, fetchOgImage } from './services/scraper.js';
 import { FriendStatus, Profile, PublicProfile } from './types.js';
 
 export const app = express();
@@ -537,6 +537,53 @@ app.patch('/api/friend-requests/:id', async (req, res) => {
   }
 });
 
+async function populateTopThumbnails(events: Awaited<ReturnType<typeof db.getEvents>>) {
+  const TARGET_WITH_THUMB = 5;
+  const MAX_CANDIDATES = 15;
+
+  const existingWithThumb = events.filter((ev) => ev.thumbnail_url && ev.thumbnail_url.trim() !== '').length;
+  if (existingWithThumb >= TARGET_WITH_THUMB) return;
+
+  const unchecked = events.slice(0, MAX_CANDIDATES).filter((ev) => ev.thumbnail_url == null);
+  if (unchecked.length === 0) return;
+
+  try {
+    const updates: Array<{ id: string; thumbnail_url: string }> = [];
+    let foundCount = existingWithThumb;
+
+    // Fetch in small batches of 5 until we have 5 valid thumbnails or run out of candidates
+    for (let i = 0; i < unchecked.length && foundCount < TARGET_WITH_THUMB; i += 5) {
+      const batch = unchecked.slice(i, i + 5);
+      const results = await Promise.all(
+        batch.map(async (ev) => ({
+          id: ev.id,
+          thumbnail_url: (await fetchOgImage(ev.source_url)) ?? '',
+        }))
+      );
+      for (const r of results) {
+        updates.push(r);
+        if (r.thumbnail_url) foundCount++;
+        const target = events.find((e) => e.id === r.id);
+        if (target) target.thumbnail_url = r.thumbnail_url;
+      }
+    }
+
+    if (updates.length > 0) {
+      await db.updateEventThumbnails(updates);
+    }
+  } catch (err) {
+    console.error('[Thumbnails] Failed to fetch og:image:', err);
+  }
+}
+
+function sortEventsWithThumbnailsFirst(events: Awaited<ReturnType<typeof db.getEvents>>) {
+  events.sort((a, b) => {
+    const aHas = a.thumbnail_url && a.thumbnail_url.trim() !== '' ? 1 : 0;
+    const bHas = b.thumbnail_url && b.thumbnail_url.trim() !== '' ? 1 : 0;
+    return bHas - aHas;
+  });
+}
+
 // --- Events ---
 app.get('/api/events', async (req, res) => {
   try {
@@ -553,6 +600,9 @@ app.get('/api/events', async (req, res) => {
       }
     }
 
+    await populateTopThumbnails(events);
+    sortEventsWithThumbnailsFirst(events);
+
     res.json({
       events,
       source: db.isUsingSupabase() ? 'supabase' : 'local',
@@ -565,8 +615,25 @@ app.get('/api/events', async (req, res) => {
 
 app.post('/api/events/scrape', async (_req, res) => {
   try {
+    const existing = await db.getEvents();
+    const existingThumbMap = new Map(
+      existing
+        .filter((e) => e.thumbnail_url != null)
+        .map((e) => [e.id, e.thumbnail_url!])
+    );
+
     const result = await runEventScraper();
+    for (const ev of result.events) {
+      if (existingThumbMap.has(ev.id)) {
+        ev.thumbnail_url = existingThumbMap.get(ev.id);
+      }
+    }
+
     const syncResult = await db.replaceEvents(result.events);
+
+    await populateTopThumbnails(result.events);
+    sortEventsWithThumbnailsFirst(result.events);
+
     res.json({
       message: 'Scrape completed',
       totalEvents: result.events.length,

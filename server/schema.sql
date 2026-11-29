@@ -24,6 +24,7 @@ ALTER TABLE profiles ADD COLUMN IF NOT EXISTS email TEXT UNIQUE;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
 ALTER TABLE events DROP CONSTRAINT IF EXISTS events_category_check;
 ALTER TABLE events ADD CONSTRAINT events_category_check CHECK (category IN ('Hackathon', 'Bootcamp', 'Scholarship', 'Competition'));
+ALTER TABLE events ADD COLUMN IF NOT EXISTS thumbnail_url TEXT;
 
 -- 2. Friend Requests (controls contact privacy)
 CREATE TABLE IF NOT EXISTS friend_requests (

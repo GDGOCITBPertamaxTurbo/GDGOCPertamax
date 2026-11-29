@@ -1,6 +1,20 @@
 {
   "profiles": [
     {
+      "auth_user_id": null,
+      "email": "micahkenzie13@gmail.com",
+      "password_hash": "d68fbd1cb7371efdea434815d1b0fe56:fe5f94b7cae8a04ad0bc8d406f4271ecbe74a5ecea0def64819b9e950f179349336b5d70a5fb32cbbf033e19381d53a0c5ca09ce07280ed1bba14c2260e9d2d9",
+      "name": "Micah",
+      "college": "ITB",
+      "major": "Teknik Informatika",
+      "description": "New",
+      "whatsapp": "+62-838-3007-9113",
+      "instagram": "@micaherkris",
+      "avatar_color": "#374151",
+      "id": "b958ba53-e09b-4fc7-9e9d-9ac5f6ada1fc",
+      "created_at": "2026-11-29T15:01:23.949Z"
+    },
+    {
       "id": "11111111-1111-4111-8111-111111111101",
       "auth_user_id": null,
       "email": "raka.pratama@gmail.com",
@@ -77,6 +91,21 @@
   ],
   "events": [
     {
+      "id": "466ee9f84550b1d9",
+      "title": "Beasiswa AWS AI Academy oleh Amazon Web Services (AWS) untuk Masyarakat Indonesia tanpa batas umur",
+      "category": "Scholarship",
+      "registration_date": "Open Registration (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://indbeasiswa.com/beasiswa-aws/",
+      "source_name": "IndBeasiswa",
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2025/08/Pelatihan-Coding-Gratis-oleh-Amazon-Web-Services-AWS.png"
+    },
+    {
       "id": "5fe1b9d1640885fb",
       "title": "Beasiswa Jakarta Unggul Kuliah S2 Dalam Negeri dari Pemprov DKI Jakarta",
       "category": "Scholarship",
@@ -88,7 +117,8 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-jakarta-unggul/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-27T14:56:45.440Z"
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2026/11/Beasiswa-Jakarta-Unggul-Kuliah-S2-Dalam-Negeri-Pemprov-DKI-Jakarta.png"
     },
     {
       "id": "46bec20c7fc409f4",
@@ -102,7 +132,8 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-arab-saudi-kaust/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-27T14:56:45.440Z"
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2015/08/Beasiswa-Arab-Saudi-S2-S3-KAUST-Fellowship-2.jpg"
     },
     {
       "id": "726617d36751d988",
@@ -116,63 +147,8 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-meraih-mimpi/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-27T14:56:45.440Z"
-    },
-    {
-      "id": "65b237d976f8b1a4",
-      "title": "Beasiswa KFUPM 2027 Direct PhD & Regular PhD di Arab Saudi FULL Scholarship",
-      "category": "Scholarship",
-      "registration_date": "Open Registration 2027 (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "International",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://indbeasiswa.com/beasiswa-kfupm/",
-      "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-27T14:56:45.440Z"
-    },
-    {
-      "id": "e6532e8ba8240f18",
-      "title": "AI Camp: A New Chapter of Coding Camp – Let’s Shape the Future with AI!",
-      "category": "Bootcamp",
-      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
-      "is_free": true,
-      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online (Indonesia)",
-      "source_url": "https://www.dicoding.com/blog/ai-camp-a-new-chapter-of-coding-camp-lets-shape-the-future-with-ai/",
-      "source_name": "Dicoding Indonesia",
-      "scraped_at": "2026-11-27T14:56:45.436Z"
-    },
-    {
-      "id": "e2cbacae0e472467",
-      "title": "Terus Belajar Dapat Membawa Kita Melangkah Jauh",
-      "category": "Bootcamp",
-      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
-      "is_free": true,
-      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online (Indonesia)",
-      "source_url": "https://www.dicoding.com/blog/terus-belajar-dapat-membawa-kita-melangkah-jauh/",
-      "source_name": "Dicoding Indonesia",
-      "scraped_at": "2026-11-27T14:56:45.436Z"
-    },
-    {
-      "id": "5fddd247695fc4c2",
-      "title": "A New Learning Path Arrives: Jadi AI-Native Web Developer bersama Pijak 2027",
-      "category": "Bootcamp",
-      "registration_date": "Batch 2027 (cek Dicoding)",
-      "is_free": true,
-      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online (Indonesia)",
-      "source_url": "https://www.dicoding.com/blog/a-new-learning-path-arrives-jadi-ai-native-web-developer-bersama-pijak-2027/",
-      "source_name": "Dicoding Indonesia",
-      "scraped_at": "2026-11-27T14:56:45.436Z"
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2026/11/beasiswa-meraih-mimpi-yurbi-pelajar-mahasiswa-bekasi.jpg"
     },
     {
       "id": "3be4d80785cd8ae8",
@@ -186,7 +162,8 @@
       "location_detail": "Online",
       "source_url": "https://kiroween.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-27T14:56:45.438Z"
+      "scraped_at": "2026-11-29T17:49:28.022Z",
+      "thumbnail_url": ""
     },
     {
       "id": "cabc344ecc021b38",
@@ -200,7 +177,8 @@
       "location_detail": "Online",
       "source_url": "https://codegeist2026.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-27T14:56:45.438Z"
+      "scraped_at": "2026-11-29T17:49:28.022Z",
+      "thumbnail_url": ""
     },
     {
       "id": "24fb28ea6c456e93",
@@ -214,7 +192,8 @@
       "location_detail": "Online",
       "source_url": "https://firebasehybridaihackathon.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-27T14:56:45.438Z"
+      "scraped_at": "2026-11-29T17:49:28.022Z",
+      "thumbnail_url": ""
     },
     {
       "id": "34c95b5f29825f75",
@@ -228,7 +207,8 @@
       "location_detail": "Online",
       "source_url": "https://redditgameofday2026.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-27T14:56:45.438Z"
+      "scraped_at": "2026-11-29T17:49:28.022Z",
+      "thumbnail_url": ""
     },
     {
       "id": "befbf069f43d580c",
@@ -242,7 +222,8 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/beasiswa-unggulan/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-27T14:56:45.443Z"
+      "scraped_at": "2026-11-29T17:49:28.026Z",
+      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2026/08/Beasiswa-Unggulan.png"
     },
     {
       "id": "f316969b56cb7599",
@@ -256,7 +237,8 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/kata-ilmiah/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-27T14:56:45.443Z"
+      "scraped_at": "2026-11-29T17:49:28.026Z",
+      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2023/06/Mengecek-Orisinilitas-Suatu-Karya-Ilmiah-dan-Kata-Ilmiah.png"
     },
     {
       "id": "a4dd7b0c51644406",
@@ -270,7 +252,8 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/berapa-lama-kuliah-s1/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-27T14:56:45.443Z"
+      "scraped_at": "2026-11-29T17:49:28.026Z",
+      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2023/05/Berapa-Lama-Kuliah-S1-–-Apa-Bisa-Dipercepat-atau-Diperpanjang.png"
     },
     {
       "id": "d52f913e06fcc8b9",
@@ -284,7 +267,23 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/plagiat-adalah/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-27T14:56:45.443Z"
+      "scraped_at": "2026-11-29T17:49:28.026Z",
+      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2023/06/Apa-Pengertiannya-dan-Apa-Saja-Kategorinya.png"
+    },
+    {
+      "id": "be59e5c0ce26dd31",
+      "title": "Beasiswa S2 Jakarta Unggul dari Pemprov DKI Jakarta",
+      "category": "Scholarship",
+      "registration_date": "Open Registration (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "Regional",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://beasiswa.id/2026/beasiswa-s2-jakarta-unggul-dari-pemprov-dki-jakarta/",
+      "source_name": "Beasiswa.id",
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": ""
     },
     {
       "id": "343f0f436fe42718",
@@ -298,7 +297,8 @@
       "location_detail": "Online Application",
       "source_url": "https://beasiswa.id/2026/beasiswa-teladan-2027-tanoto-foundation-resmi-dibuka-kuliah-gratis-tunjangan-hidup-hingga-kesempatan-ke-tingkat-global/",
       "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-27T14:56:45.442Z"
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": ""
     },
     {
       "id": "4882a21e5ef0fc3e",
@@ -312,7 +312,8 @@
       "location_detail": "Online Application",
       "source_url": "https://beasiswa.id/2026/beasiswa-japfa-untuk-anak-negeri-2026-resmi-dibuka-kesempatan-untuk-siswa-sma-dan-mahasiswa/",
       "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-27T14:56:45.442Z"
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": ""
     },
     {
       "id": "f88280731480e3bd",
@@ -326,21 +327,8 @@
       "location_detail": "Online Application",
       "source_url": "https://beasiswa.id/2026/beasiswa-cimb-niaga-2026-resmi-dibuka/",
       "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-27T14:56:45.442Z"
-    },
-    {
-      "id": "2ea39a1d2d0d704f",
-      "title": "Beasiswa Hubert H. Humphrey Fellowship Program di Amerika Serikat",
-      "category": "Scholarship",
-      "registration_date": "Open Registration (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "International",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://beasiswa.id/2026/beasiswa-hubert-h-humphrey-fellowship-program-di-amerika-serikat/",
-      "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-27T14:56:45.442Z"
+      "scraped_at": "2026-11-29T17:49:28.025Z",
+      "thumbnail_url": ""
     },
     {
       "id": "d4bcf229adce5087",
@@ -354,7 +342,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-tfest-pkn-stan-2026-2208",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "bce42f09722f6cbf",
@@ -368,7 +356,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-rector-cup-usk-2026-2204",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "3e17f7a920556b49",
@@ -382,7 +370,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-blueprint-2026-2202",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "25ed35060d546ae1",
@@ -396,7 +384,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-aksara-festival-2026-2200",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "8e1f6fcb07634060",
@@ -410,7 +398,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-olimpiade-sosiologi-season-4-2190",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "c1686df1586bac93",
@@ -424,7 +412,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-acer-smart-school-awards-assa-2026-2186",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "1afb9de230644b53",
@@ -438,7 +426,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-iit-challenge-2026-2180",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "82bb0d3938e6c1a5",
@@ -452,7 +440,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-youth-entrepreneurship-expo-2027-2160",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "b8244e41122b501b",
@@ -466,7 +454,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-abatasa-13-2201",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "id": "34458d2ff6aae0bc",
@@ -480,7 +468,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-festival-bela-negara--2193",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "title": "COMPFEST UI — Kompetisi IT & Hackathon Mahasiswa Nasional",
@@ -494,7 +482,7 @@
       "source_url": "https://compfest.id/",
       "source_name": "COMPFEST UI",
       "id": "880ed088d692aa22",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "title": "Hacktiv8 Full Stack JavaScript Immersive Bootcamp",
@@ -508,7 +496,7 @@
       "source_url": "https://www.hacktiv8.com/",
       "source_name": "Hacktiv8",
       "id": "e58da214d5340a78",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "title": "Binar Academy Full-Stack Web & Product Bootcamp",
@@ -522,7 +510,7 @@
       "source_url": "https://www.binaracademy.com/",
       "source_name": "Binar Academy",
       "id": "63230dfa14e3f98e",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "title": "Dicoding Challenge & Developer Event Nasional",
@@ -536,7 +524,7 @@
       "source_url": "https://www.dicoding.com/",
       "source_name": "Dicoding Indonesia",
       "id": "36725faeeee2209e",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "title": "Google Developer Student Clubs Solution Challenge",
@@ -550,7 +538,7 @@
       "source_url": "https://developers.google.com/community/gdsc-solution-challenge",
       "source_name": "Google Developers",
       "id": "c35864a2ea313349",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     },
     {
       "title": "LPDP Scholarship Official Portal (Kemenkeu RI)",
@@ -564,7 +552,7 @@
       "source_url": "https://lpdp.kemenkeu.go.id/",
       "source_name": "LPDP Kemenkeu",
       "id": "8a2b004c44f7d4eb",
-      "scraped_at": "2026-11-27T14:56:45.433Z"
+      "scraped_at": "2026-11-29T17:49:28.018Z"
     }
   ],
   "auth_links": [
@@ -579,6 +567,18 @@
       "auth_user_id": "79143354-9b2e-4d05-91cc-919fd87734dc",
       "email": "putrarayhan762@gmail.com",
       "password_hash": "c9520a46c44f4d56ed5b3cb3400b4813:6ea3c4dfc238824e02bb0a1afce4145c854be5c046f6878f26cc9dc93db81135429510fe2067f9235be6cc560459d5b0e29bb27b0db448407bf2ebbe5a4e2cc5"
+    },
+    {
+      "profile_id": "a2842719-4e60-4c92-9f18-58e72943c751",
+      "auth_user_id": "3aa8c802-8f81-44e6-8c9b-3cd2dbc0da75",
+      "email": "micahkenzie13@gmail.com",
+      "password_hash": "106fd25ec838f73073b2ac750c76091c:7095f75ed4af6b58062548632a171f930dd96986166ad2791257ccd56807ec5c64e7fec39d2e18f05bd3fc060ba13d38e09fee86fa5b481cff7ead0bd83cc5b2"
+    },
+    {
+      "profile_id": "fc9f1f09-da1c-43cd-a41b-b33b8783155e",
+      "auth_user_id": "fc9f1f09-da1c-43cd-a41b-b33b8783155e",
+      "email": "mocibtdonly@gmail.com",
+      "password_hash": "efa9bbdb5b77da743449206ed2c82475:8088473f3f4cd57d12c7fd90b276bfb364cf535d99fdd602e8f99f8282d687f791cc56582e8e53c1b42a8265903afa63d5bb236d5138e9ffbb92a98fd9d25d4f"
     }
   ]
 }

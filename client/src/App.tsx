@@ -1,21 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   BadgeCheck,
   Bell,
   BookOpen,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Compass,
+  Copy,
   Edit3,
   ExternalLink,
+  Eye,
+  Heart,
   Home,
   Lock,
   LogOut,
   Mail,
+  Moon,
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
+  Sun,
   Trash2,
   Unlock,
   User,
@@ -55,6 +64,67 @@ import {
 
 type Tab = 'buddies' | 'news' | 'requests' | 'profile';
 type ScopeFilter = 'All' | 'National' | 'International';
+
+interface CuteToast {
+  id: string;
+  title: string;
+  desc?: string;
+  tone?: 'violet' | 'cool' | 'warn';
+}
+
+const SPARK_TIPS = [
+  'Try cross-campus filters to find hackathon teammates with complementary skills!',
+  'Send a buddy request first — WhatsApp & Instagram unlock automatically once accepted.',
+  'Check the Events tab for the latest hackathons, bootcamps, and scholarships.',
+  'Click "Preview" on any student card to quickly inspect their skills and bio.',
+];
+
+interface ParsedBuddyBio {
+  isStructured: boolean;
+  mastered: string[];
+  learning: string;
+  character: string;
+  raw: string;
+}
+
+function parseBuddyDescription(raw: string): ParsedBuddyBio {
+  const trimmed = (raw || '').trim();
+  const kuasaiMatch = trimmed.match(/Kuasai:\s*([^.]+)(?:\.|$)/i);
+  const belajarMatch = trimmed.match(/Butuh belajar:\s*([^.]+)(?:\.|$)/i);
+  const karakterMatch = trimmed.match(/Karakter:\s*([\s\S]+)$/i);
+
+  if (!kuasaiMatch && !belajarMatch && !karakterMatch) {
+    return { isStructured: false, mastered: [], learning: '', character: '', raw: trimmed };
+  }
+
+  const masteredRaw = kuasaiMatch?.[1] ?? '';
+  const mastered = masteredRaw
+    .replace(/\s+dan\s+/gi, ', ')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return {
+    isStructured: true,
+    mastered,
+    learning: belajarMatch?.[1]?.trim() ?? '',
+    character: karakterMatch?.[1]?.trim().replace(/\.$/, '') ?? '',
+    raw: trimmed,
+  };
+}
+
+function prioritizeThumbnails(list: EventNewsItem[]): EventNewsItem[] {
+  return [...list].sort((a, b) => {
+    const aHas = a.thumbnail_url && a.thumbnail_url.trim() !== '' ? 1 : 0;
+    const bHas = b.thumbnail_url && b.thumbnail_url.trim() !== '' ? 1 : 0;
+    return bHas - aHas;
+  });
+}
+
+function shortCollegeLabel(college: string): string {
+  if (college === 'Universitas Jember') return 'UNEJ';
+  return college;
+}
 
 function initials(name: string): string {
   return name
@@ -117,6 +187,44 @@ function GoogleMark() {
 }
 
 export default function App() {
+  // Dark mode theme state (defaults to Midnight Botanical dark palette)
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('ruang_antara_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch { /* ignore */ }
+    return 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('ruang_antara_theme', theme); } catch { /* ignore */ }
+  }, [theme]);
+
+  // Cute floating toast pop-ups
+  const [toasts, setToasts] = useState<CuteToast[]>([]);
+  const pushToast = useCallback((title: string, desc?: string, tone: CuteToast['tone'] = 'violet') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, title, desc, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    pushToast(
+      next === 'dark' ? 'Obsidian Slate Mode' : 'Crisp Light Mode',
+      next === 'dark' ? 'Easy on the eyes for late-night study sessions.' : 'Clean, high-contrast daylight view.',
+      'cool'
+    );
+  };
+
   const [activeTab, setActiveTab] = useState<Tab>('buddies');
   const [colleges, setColleges] = useState<College[]>([]);
   const [majorsByCollege, setMajorsByCollege] = useState<Record<College, string[]>>(
@@ -162,6 +270,27 @@ export default function App() {
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const [scraping, setScraping] = useState<boolean>(false);
   const [scrapeInfo, setScrapeInfo] = useState<string>('');
+  const [spotlightIndex, setSpotlightIndex] = useState<number>(0);
+  const [spotlightPaused, setSpotlightPaused] = useState<boolean>(false);
+  const spotlightTouchStartX = useRef<number | null>(null);
+
+  const spotlightEvents = useMemo(() => {
+    return events
+      .filter((ev) => Boolean(ev.thumbnail_url && ev.thumbnail_url.trim() !== ''))
+      .slice(0, 5);
+  }, [events]);
+
+  useEffect(() => {
+    setSpotlightIndex(0);
+  }, [spotlightEvents.length, eventCategory, eventScope]);
+
+  useEffect(() => {
+    if (activeTab !== 'news' || spotlightPaused || spotlightEvents.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setSpotlightIndex((prev) => (prev + 1) % spotlightEvents.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [activeTab, spotlightPaused, spotlightEvents.length]);
 
   // Create Account / Onboarding Biodata Modal state
   const [showBiodataModal, setShowBiodataModal] = useState<boolean>(false);
@@ -192,6 +321,38 @@ export default function App() {
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
   const [deletingAccount, setDeletingAccount] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string>('');
+
+  // Cute interactive pop-ups & helpers
+  const [previewBuddy, setPreviewBuddy] = useState<BuddyProfile | null>(null);
+  const [showSparkPopover, setShowSparkPopover] = useState<boolean>(false);
+  const [tipIndex, setTipIndex] = useState<number>(0);
+  const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 320);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewBuddy(null);
+        setShowSparkPopover(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  async function handleCopyText(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      pushToast(`${label} Copied!`, value, 'cool');
+    } catch {
+      pushToast(`Copy ${label}`, value, 'cool');
+    }
+  }
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -313,7 +474,7 @@ export default function App() {
   }, [currentUserId, loadProfilesAndRequests]);
 
   useEffect(() => {
-    fetchEvents(eventCategory, eventScope).then(setEvents);
+    fetchEvents(eventCategory, eventScope).then((evs) => setEvents(prioritizeThumbnails(evs)));
   }, [eventCategory, eventScope]);
 
   const currentUser = useMemo(
@@ -343,14 +504,25 @@ export default function App() {
 
   async function handleSendRequest(receiverId: string) {
     if (!currentUserId) return;
+    const target = allProfiles.find((p) => p.id === receiverId);
     await sendFriendRequest(currentUserId, receiverId);
     await loadProfilesAndRequests(currentUserId);
+    pushToast(
+      'Sinyal Pertemanan Terkirim!',
+      target ? `Menunggu ${target.name} menerima ajakanmu.` : 'Menunggu persetujuan.',
+      'violet'
+    );
   }
 
   async function handleRespondRequest(requestId: string, status: 'accepted' | 'declined') {
     if (!currentUserId) return;
     await respondFriendRequest(currentUserId, requestId, status);
     await loadProfilesAndRequests(currentUserId);
+    if (status === 'accepted') {
+      pushToast('Yeay! Koneksi Terbuka', 'Kontak WhatsApp & Instagram sekarang bisa dilihat.', 'violet');
+    } else {
+      pushToast('Permintaan Dilewati', 'Kamu bisa fokus ke rekan belajar lainnya.', 'cool');
+    }
   }
 
   async function handleGoogleLogin() {
@@ -562,6 +734,7 @@ export default function App() {
       const fresh = await fetchProfiles({ viewerId: currentUserId });
       setSwitcherList(fresh);
       setAllProfiles(fresh);
+      pushToast('Profil Diperbarui!', 'Biodata barumu sudah tampil di direktori.', 'violet');
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Gagal memperbarui profil');
     } finally {
@@ -614,9 +787,11 @@ export default function App() {
         if (eventScope !== 'All' && e.scope !== eventScope) return false;
         return true;
       });
-      setEvents(filtered);
+      setEvents(prioritizeThumbnails(filtered));
+      pushToast('Agenda Disegarkan!', `${res.totalEvents} info lomba & beasiswa siap dicek.`, 'cool');
     } catch {
       setScrapeInfo('Gagal mengambil data terbaru, menampilkan daftar tersimpan.');
+      pushToast('Menampilkan Data Tersimpan', 'Koneksi portal sedang sibuk.', 'warn');
     } finally {
       setScraping(false);
     }
@@ -627,15 +802,66 @@ export default function App() {
   if (!currentUser) {
     return (
       <div className="auth-gate-shell">
-        <div className="auth-gate-card">
+        <div className="ambient-bg" aria-hidden="true">
+          <div className="ambient-orb ambient-orb-1" />
+          <div className="ambient-orb ambient-orb-2" />
+          <div className="ambient-orb ambient-orb-3" />
+        </div>
+        <div className="grain-overlay" aria-hidden="true" />
+
+        <div className="auth-gate-layout">
+          {/* Left Editorial Showcase with Real Botanical Photography */}
+          <aside className="auth-showcase" aria-label="Tentang Ruang Antara">
+            <img
+              src="/images/botanical-real.jpg"
+              alt="Dedaunan ungu gelap bernuansa Midnight Botanical"
+              className="auth-showcase-img"
+            />
+            <div className="auth-showcase-scrim" />
+            <div className="auth-showcase-top">
+              <span className="editorial-pill">
+                <Sparkles size={12} /> 5 Kampus Terhubung
+              </span>
+            </div>
+            <div className="auth-showcase-bottom">
+              <h2 className="auth-showcase-headline">
+                Temukan rekan belajar yang{' '}
+                <span className="serif-italic">sefrekuensi.</span>
+              </h2>
+              <p className="auth-showcase-copy">
+                Ruang kolaborasi mahasiswa ITB, ITS, PENS, UNAIR, dan Universitas Jember — lengkap dengan kurasi hackathon &amp; beasiswa.
+              </p>
+              <div className="auth-floating-notes">
+                <div className="floating-note-card">
+                  <Lock size={13} />
+                  <span>Kontak WA &amp; IG aman sampai kamu menyetujui</span>
+                </div>
+                <div className="floating-note-card">
+                  <Compass size={13} />
+                  <span>Update lomba &amp; beasiswa otomatis</span>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <div className="auth-gate-card">
           <div className="auth-gate-brand">
             <div className="brand-mark">RA</div>
-            <div>
+            <div style={{ flex: 1 }}>
               <h1 className="auth-gate-title">Ruang Antara</h1>
               <p className="auth-gate-sub">
                 Kolaborasi Belajar &amp; Info Lomba Lintas Kampus
               </p>
             </div>
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+              title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+            >
+              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            </button>
           </div>
 
           <div className="auth-mode-tabs">
@@ -895,6 +1121,7 @@ export default function App() {
               </form>
             </>
           )}
+          </div>
         </div>
       </div>
     );
@@ -902,6 +1129,39 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <div className="ambient-bg" aria-hidden="true">
+        <div className="ambient-orb ambient-orb-1" />
+        <div className="ambient-orb ambient-orb-2" />
+        <div className="ambient-orb ambient-orb-3" />
+      </div>
+      <div className="grain-overlay" aria-hidden="true" />
+
+      {/* Cute Floating Toast Pop-Ups */}
+      {toasts.length > 0 && (
+        <div className="toast-stack" aria-live="polite" aria-atomic="true">
+          {toasts.map((t) => (
+            <div key={t.id} className={`cute-toast tone-${t.tone ?? 'violet'}`}>
+              <div className="cute-toast-icon">
+                {t.tone === 'cool' ? <Sparkles size={15} /> : <Heart size={15} />}
+              </div>
+              <div className="cute-toast-body">
+                <div className="cute-toast-title">{t.title}</div>
+                {t.desc && <div className="cute-toast-desc">{t.desc}</div>}
+              </div>
+              <button
+                type="button"
+                className="cute-toast-close"
+                aria-label="Tutup notifikasi"
+                onClick={() => dismissToast(t.id)}
+              >
+                <X size={13} />
+              </button>
+              <div className="cute-toast-bar" />
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Minimal Architectural Header — strictly clean, zero inline nav tabs */}
       <header className="top-header">
         <div className="header-inner">
@@ -914,6 +1174,15 @@ export default function App() {
           </div>
 
           <div className="header-right">
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+              title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+            >
+              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            </button>
             <div className="account-menu-wrap" ref={accountMenuRef}>
               <button
                 type="button"
@@ -924,7 +1193,7 @@ export default function App() {
               >
                 <div
                   className="avatar-sm"
-                  style={{ background: currentUser?.avatar_color ?? '#0F766E' }}
+                  style={{ background: currentUser?.avatar_color ?? '#6b3a7d' }}
                 >
                   {currentUser ? initials(currentUser.name) : '?'}
                 </div>
@@ -932,15 +1201,15 @@ export default function App() {
                   {currentUser ? currentUser.name : 'Masuk'}
                 </span>
                 {currentUser?.is_gmail_verified && (
-                  <BadgeCheck size={14} color="#0F766E" aria-label="Akun Gmail terhubung" />
+                  <BadgeCheck size={14} color="currentColor" style={{ color: 'var(--accent)' }} aria-label="Akun Gmail terhubung" />
                 )}
-                <ChevronDown size={14} color="#737373" />
+                <ChevronDown size={14} style={{ color: 'var(--ink-muted)' }} />
               </button>
 
               {showAccountMenu && (
                 <div className="account-dropdown" role="menu">
                   <div className="auth-session-pill">
-                    <Mail size={13} color="#0F766E" />
+                    <Mail size={13} style={{ color: 'var(--accent)' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div className="auth-session-label">Akun Aktif</div>
                       <div className="auth-session-email">
@@ -1017,29 +1286,66 @@ export default function App() {
         )}
 
         {/* TAB 1: BUDDIES */}
+        <div key={activeTab} className="tab-stage">
         {activeTab === 'buddies' && (
           <>
-            <div className="page-header">
-              <div>
+            {/* Editorial Asymmetric Hero Banner */}
+            <section className="editorial-hero">
+              <div className="editorial-hero-copy">
                 <div className="eyebrow">Jejaring Akademik</div>
-                <h1 className="page-title">Cari Teman Belajar</h1>
-                <p className="page-subtitle">
-                  Rekan diskusi terkurasi dari ITB, ITS, PENS, UNAIR, dan Universitas Jember.
+                <h1 className="editorial-hero-title">
+                  Cari Teman <span className="serif-italic">Belajar</span> &amp; Tim Lomba
+                </h1>
+                <p className="editorial-hero-sub">
+                  Tukar keahlian dengan mahasiswa terkurasi dari ITB, ITS, PENS, UNAIR, dan Universitas Jember.
                 </p>
+                <div className="editorial-hero-stats">
+                  <div className="hero-stat-pill">
+                    {visibleBuddies.length > 0 && (
+                      <div className="avatar-stack" aria-hidden="true">
+                        {visibleBuddies.slice(0, 4).map((b) => (
+                          <span
+                            key={b.id}
+                            className="avatar-stack-item"
+                            style={{ background: b.avatar_color }}
+                          >
+                            {initials(b.name)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <span>{visibleBuddies.length} Rekan Tersedia</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="hero-stat-pill is-interactive"
+                    onClick={() => setActiveTab('news')}
+                  >
+                    <Compass size={13} /> Lihat {events.length || 'Info'} Agenda Lomba
+                  </button>
+                </div>
               </div>
-              <div className="directory-count">
-                <Users size={14} />
-                <span>{visibleBuddies.length} Mahasiswa</span>
+              <div className="editorial-hero-media">
+                <img
+                  src="/images/students-collab.jpg"
+                  alt="Mahasiswa berdiskusi dan berkolaborasi bersama di depan laptop"
+                  className="editorial-hero-img"
+                />
+                <div className="photo-tint-violet" aria-hidden="true" />
+                <div className="editorial-hero-vignette" />
+                <div className="media-sticker">
+                  <Sparkles size={12} /> Lintas 5 Kampus
+                </div>
               </div>
-            </div>
+            </section>
 
-            {/* Unified Search + Campus & Major Filter Below Search */}
+            {/* Unified Search + 1-Click Campus Chips + Major Filter */}
             <div className="filter-panel">
               <div className="search-row">
-                <Search size={16} color="#737373" />
+                <Search size={16} style={{ color: 'var(--ink-muted)' }} />
                 <input
                   type="text"
-                  placeholder="Cari nama, keahlian, topik studi, atau karakter..."
+                  placeholder="Cari nama, keahlian (React, Python, Figma), atau gaya belajar..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -1051,6 +1357,46 @@ export default function App() {
                     onClick={() => setSearchQuery('')}
                   >
                     <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              {/* 1-Click Campus Quick Filter Chips */}
+              <div className="campus-chips-row" role="group" aria-label="Filter cepat kampus">
+                <button
+                  type="button"
+                  className={`campus-filter-chip ${filterCollege === '' ? 'active' : ''}`}
+                  onClick={() => {
+                    setFilterCollege('');
+                    setFilterMajor('');
+                  }}
+                >
+                  Semua Kampus
+                </button>
+                {colleges.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`campus-filter-chip ${filterCollege === c ? 'active' : ''}`}
+                    onClick={() => {
+                      setFilterCollege(filterCollege === c ? '' : c);
+                      setFilterMajor('');
+                    }}
+                  >
+                    {shortCollegeLabel(c)}
+                  </button>
+                ))}
+                {(filterCollege || filterMajor || searchQuery) && (
+                  <button
+                    type="button"
+                    className="campus-filter-chip is-reset"
+                    onClick={() => {
+                      setFilterCollege('');
+                      setFilterMajor('');
+                      setSearchQuery('');
+                    }}
+                  >
+                    <X size={11} /> Reset
                   </button>
                 )}
               </div>
@@ -1116,19 +1462,27 @@ export default function App() {
               </div>
             ) : (
               <div className="cards-grid">
-                {visibleBuddies.map((buddy) => {
+                {visibleBuddies.map((buddy, idx) => {
                   const isEmptyDesc =
                     buddy.description === 'this user doesnt have any description yet';
-                
+                  const parsedBio = parseBuddyDescription(buddy.description);
+
   return (
-                    <article key={buddy.id} className="buddy-card">
+                    <article
+                      key={buddy.id}
+                      className="buddy-card"
+                      style={{ '--stagger': idx } as React.CSSProperties}
+                    >
                       <div className="buddy-card-body">
                         <div className="buddy-head">
-                          <div
-                            className="avatar-md"
-                            style={{ background: buddy.avatar_color }}
-                          >
-                            {initials(buddy.name)}
+                          <div className="avatar-wrap">
+                            <div
+                              className="avatar-md"
+                              style={{ background: buddy.avatar_color }}
+                            >
+                              {initials(buddy.name)}
+                            </div>
+                            <span className="avatar-status-dot" title="Siap berkolaborasi" />
                           </div>
                           <div className="buddy-identity">
                             <div className="buddy-name-row">
@@ -1140,16 +1494,56 @@ export default function App() {
                               )}
                             </div>
                             <div className="buddy-affiliation">
-                              <span className="campus-label">{buddy.college}</span>
-                              <span className="dot-sep">·</span>
-                              <span>{buddy.major}</span>
+                              <span className={`campus-sticker campus-${shortCollegeLabel(buddy.college)}`}>
+                                {shortCollegeLabel(buddy.college)}
+                              </span>
+                              <span className="buddy-major-text">{buddy.major}</span>
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            className="buddy-peek-btn"
+                            onClick={() => setPreviewBuddy(buddy)}
+                            aria-label={`Intip profil ${buddy.name}`}
+                          >
+                            <Eye size={12} /> Intip
+                          </button>
                         </div>
 
-                        <p className={`buddy-desc ${isEmptyDesc ? 'is-empty' : ''}`}>
-                          {buddy.description}
-                        </p>
+                        {isEmptyDesc ? (
+                          <p className="buddy-desc is-empty">{buddy.description}</p>
+                        ) : parsedBio.isStructured ? (
+                          <div className="buddy-bio-structured">
+                            {parsedBio.mastered.length > 0 && (
+                              <div className="bio-skill-group">
+                                <span className="bio-micro-label">Kuasai</span>
+                                <div className="skill-pill-list">
+                                  {parsedBio.mastered.slice(0, 4).map((skill) => (
+                                    <span key={skill} className="skill-pill is-strength">
+                                      {skill}
+                                    </span>
+                                  ))}
+                                  {parsedBio.mastered.length > 4 && (
+                                    <span className="skill-pill is-more">
+                                      +{parsedBio.mastered.length - 4}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                            {parsedBio.learning && (
+                              <div className="bio-goal-row">
+                                <span className="bio-micro-label is-goal">Ingin belajar</span>
+                                <span className="bio-goal-text">{parsedBio.learning}</span>
+                              </div>
+                            )}
+                            {parsedBio.character && (
+                              <p className="bio-character-quote">“{parsedBio.character}”</p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="buddy-desc">{buddy.description}</p>
+                        )}
                       </div>
 
                       <div className="buddy-card-foot">
@@ -1199,13 +1593,33 @@ export default function App() {
                             {buddy.whatsapp && (
                               <div className="contact-line">
                                 <span className="contact-key">WhatsApp</span>
-                                <span className="contact-val">{buddy.whatsapp}</span>
+                                <span className="contact-val" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                  {buddy.whatsapp}
+                                  <button
+                                    type="button"
+                                    className="copy-mini-btn"
+                                    onClick={() => handleCopyText('WhatsApp', buddy.whatsapp!)}
+                                    aria-label={`Salin WhatsApp ${buddy.name}`}
+                                  >
+                                    <Copy size={11} /> Salin
+                                  </button>
+                                </span>
                               </div>
                             )}
                             {buddy.instagram && (
                               <div className="contact-line">
                                 <span className="contact-key">Instagram</span>
-                                <span className="contact-val">{buddy.instagram}</span>
+                                <span className="contact-val" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                  {buddy.instagram}
+                                  <button
+                                    type="button"
+                                    className="copy-mini-btn"
+                                    onClick={() => handleCopyText('Instagram', buddy.instagram!)}
+                                    aria-label={`Salin Instagram ${buddy.name}`}
+                                  >
+                                    <Copy size={11} /> Salin
+                                  </button>
+                                </span>
                               </div>
                             )}
                           </div>
@@ -1220,25 +1634,171 @@ export default function App() {
         )}
 
         {/* TAB 2: NEWS & LOMBA */}
-        {activeTab === 'news' && (
+        {activeTab === 'news' && (() => {
+          const activeSpotlight =
+            spotlightEvents.length > 0
+              ? spotlightEvents[spotlightIndex % spotlightEvents.length]
+              : events[0];
+          const hasCarousel = spotlightEvents.length > 1;
+          const goPrev = (e: React.MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!hasCarousel) return;
+            setSpotlightIndex((prev) => (prev - 1 + spotlightEvents.length) % spotlightEvents.length);
+          };
+          const goNext = (e: React.MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!hasCarousel) return;
+            setSpotlightIndex((prev) => (prev + 1) % spotlightEvents.length);
+          };
+
+          return (
           <>
-            <div className="page-header">
-              <div>
-                <div className="eyebrow">Kurasi Agenda</div>
-                <h1 className="page-title">Lomba, Bootcamp &amp; Beasiswa</h1>
-                <p className="page-subtitle">
-                  Pembaruan otomatis kompetisi nasional Indonesia, hackathon, dan program beasiswa.
-                </p>
-              </div>
-              <button
-                className="btn-soft"
-                onClick={handleScrapeNow}
-                disabled={scraping}
+            <section className="lomba-spotlight">
+              <div
+                className="lomba-spotlight-media"
+                onMouseEnter={() => setSpotlightPaused(true)}
+                onMouseLeave={() => setSpotlightPaused(false)}
+                onTouchStart={(e) => {
+                  spotlightTouchStartX.current = e.touches[0]?.clientX ?? null;
+                }}
+                onTouchEnd={(e) => {
+                  if (spotlightTouchStartX.current === null || !hasCarousel) return;
+                  const endX = e.changedTouches[0]?.clientX ?? spotlightTouchStartX.current;
+                  const diff = endX - spotlightTouchStartX.current;
+                  spotlightTouchStartX.current = null;
+                  if (Math.abs(diff) > 36) {
+                    if (diff < 0) {
+                      setSpotlightIndex((prev) => (prev + 1) % spotlightEvents.length);
+                    } else {
+                      setSpotlightIndex((prev) => (prev - 1 + spotlightEvents.length) % spotlightEvents.length);
+                    }
+                  }
+                }}
               >
-                <RefreshCw size={13} className={scraping ? 'spin' : ''} />
-                {scraping ? 'Memperbarui...' : 'Perbarui Data'}
-              </button>
-            </div>
+                {activeSpotlight ? (
+                  <a
+                    href={activeSpotlight.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="spotlight-slide-link"
+                    title={`Buka ${activeSpotlight.title}`}
+                  >
+                    <img
+                      key={activeSpotlight.id}
+                      src={activeSpotlight.thumbnail_url || '/images/night-hackathon.jpg'}
+                      alt={activeSpotlight.title}
+                      className="lomba-spotlight-img spotlight-fade-img"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = '/images/night-hackathon.jpg';
+                      }}
+                    />
+                    <div className="photo-tint-indigo" aria-hidden="true" />
+                    <div className="editorial-hero-vignette" />
+                    <div className="media-sticker spotlight-top-badge">
+                      <Sparkles size={12} />
+                      <span>
+                        {spotlightEvents.length > 0
+                          ? `Sorotan ${(spotlightIndex % spotlightEvents.length) + 1}/${spotlightEvents.length}`
+                          : 'Kurasi Otomatis'}
+                      </span>
+                    </div>
+                    <div className="spotlight-caption">
+                      <span className="spotlight-caption-title">{activeSpotlight.title}</span>
+                      <span className="spotlight-caption-cta">
+                        Buka Website <ExternalLink size={11} />
+                      </span>
+                    </div>
+                  </a>
+                ) : (
+                  <>
+                    <img
+                      src="/images/night-hackathon.jpg"
+                      alt="Event Spotlight"
+                      className="lomba-spotlight-img"
+                    />
+                    <div className="photo-tint-indigo" aria-hidden="true" />
+                    <div className="editorial-hero-vignette" />
+                    <div className="media-sticker">
+                      <Sparkles size={12} /> Kurasi Otomatis
+                    </div>
+                  </>
+                )}
+
+                {hasCarousel && (
+                  <>
+                    <button
+                      type="button"
+                      className="spotlight-nav-btn prev"
+                      onClick={goPrev}
+                      aria-label="Event sebelumnya"
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="spotlight-nav-btn next"
+                      onClick={goNext}
+                      aria-label="Event berikutnya"
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                    <div className="spotlight-dots" role="tablist" aria-label="Pilih sorotan event">
+                      {spotlightEvents.map((ev, idx) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={idx === spotlightIndex % spotlightEvents.length}
+                          aria-label={`Sorotan ${idx + 1}: ${ev.title}`}
+                          className={`spotlight-dot ${idx === spotlightIndex % spotlightEvents.length ? 'active' : ''}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setSpotlightIndex(idx);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="lomba-spotlight-body">
+                <div className="eyebrow">Kurasi Agenda</div>
+                <h1 className="editorial-hero-title">
+                  Lomba, <span className="serif-italic">Hackathon</span> &amp; Beasiswa
+                </h1>
+                <p className="editorial-hero-sub">
+                  {activeSpotlight
+                    ? `Sorotan: ${activeSpotlight.title} (${activeSpotlight.registration_date}).`
+                    : 'Pembaruan otomatis kompetisi nasional Indonesia, hackathon, dan program beasiswa.'}
+                </p>
+                <div className="lomba-spotlight-actions">
+                  <button
+                    className="btn-soft"
+                    onClick={handleScrapeNow}
+                    disabled={scraping}
+                  >
+                    <RefreshCw size={13} className={scraping ? 'spin' : ''} />
+                    {scraping ? 'Memperbarui...' : 'Perbarui Data'}
+                  </button>
+                  {activeSpotlight && (
+                    <a
+                      href={activeSpotlight.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-primary"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <span>Buka Sorotan</span>
+                      <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            </section>
 
             {scrapeInfo && <div className="info-banner">{scrapeInfo}</div>}
 
@@ -1292,11 +1852,15 @@ export default function App() {
               </div>
             ) : (
               <div className="cards-grid events-grid">
-                {events.map((ev) => {
+                {events.map((ev, idx) => {
                   const isOpen = expandedEventId === ev.id;
 
                   return (
-                    <div key={ev.id} className={`event-card ${isOpen ? 'is-open' : ''}`}>
+                    <div
+                      key={ev.id}
+                      className={`event-card ${isOpen ? 'is-open' : ''}`}
+                      style={{ '--stagger': idx } as React.CSSProperties}
+                    >
                       <button
                         className="event-summary-btn"
                         onClick={() => setExpandedEventId(isOpen ? null : ev.id)}
@@ -1362,7 +1926,8 @@ export default function App() {
               </div>
             )}
           </>
-        )}
+          );
+        })()}
 
         {/* TAB 3: FRIEND REQUESTS */}
         {activeTab === 'requests' && (
@@ -1396,7 +1961,7 @@ export default function App() {
                         <div
                           className="avatar-md"
                           style={{
-                            background: req.other_profile?.avatar_color ?? '#0F766E',
+                            background: req.other_profile?.avatar_color ?? '#6b3a7d',
                           }}
                         >
                           {req.other_profile ? initials(req.other_profile.name) : '?'}
@@ -1485,6 +2050,17 @@ export default function App() {
         {/* TAB 4: PROFILE */}
         {activeTab === 'profile' && currentUser && (
           <div className="profile-sheet">
+            <div className="profile-cover-banner">
+              <img
+                src="/images/botanical-real.jpg"
+                alt="Sampul profil Midnight Botanical"
+                className="profile-cover-img"
+              />
+              <div className="profile-cover-scrim" />
+              <span className={`campus-sticker campus-${shortCollegeLabel(currentUser.college)} profile-cover-badge`}>
+                {currentUser.college}
+              </span>
+            </div>
             <div className="profile-hero">
               <div
                 className="avatar-lg"
@@ -1622,7 +2198,85 @@ export default function App() {
             </div>
           </div>
         )}
+        </div>
       </main>
+
+      {/* Cute Floating Spark Companion & Scroll-to-Top Helper */}
+      <div className="floating-helpers">
+        {showScrollTop && (
+          <button
+            type="button"
+            className="scroll-top-fab"
+            aria-label="Kembali ke atas"
+            title="Kembali ke atas"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          >
+            <ArrowUp size={16} />
+          </button>
+        )}
+
+        {showSparkPopover && (
+          <div className="spark-popover" role="dialog" aria-label="Tips Kolaborasi">
+            <div className="spark-popover-head">
+              <span className="spark-popover-badge">
+                <Sparkles size={12} /> Study Spark
+              </span>
+              <button
+                type="button"
+                className="cute-toast-close"
+                aria-label="Tutup pop-up"
+                onClick={() => setShowSparkPopover(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <p className="spark-popover-text">{SPARK_TIPS[tipIndex]}</p>
+            <div className="spark-quick-actions">
+              <button
+                type="button"
+                className="spark-chip-btn"
+                onClick={() => {
+                  setTipIndex((i) => (i + 1) % SPARK_TIPS.length);
+                }}
+              >
+                <RefreshCw size={11} /> Tips Lain
+              </button>
+              <button
+                type="button"
+                className="spark-chip-btn"
+                onClick={() => {
+                  setActiveTab('news');
+                  setEventCategory('Hackathon');
+                  setShowSparkPopover(false);
+                  pushToast('Filter Hackathon Aktif', 'Menampilkan agenda hackathon terbaru.', 'cool');
+                }}
+              >
+                <Compass size={11} /> Cek Hackathon
+              </button>
+              <button
+                type="button"
+                className="spark-chip-btn"
+                onClick={() => {
+                  setActiveTab('buddies');
+                  setShowSparkPopover(false);
+                }}
+              >
+                <Users size={11} /> Cari Buddy
+              </button>
+            </div>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="spark-fab"
+          aria-expanded={showSparkPopover}
+          onClick={() => setShowSparkPopover((prev) => !prev)}
+        >
+          <Sparkles size={15} />
+          <span>Spark Tips</span>
+        </button>
+      </div>
 
       {/* Fixed Bottom Navigation Bar */}
       <nav className="bottom-nav" aria-label="Main Navigation">
@@ -2180,6 +2834,143 @@ export default function App() {
                 <Trash2 size={13} />
                 {deletingAccount ? 'Menghapus...' : 'Ya, Hapus Akun'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cute Buddy Quick-Preview Pop-up Modal */}
+      {previewBuddy && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Profil ${previewBuddy.name}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPreviewBuddy(null);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className="avatar-wrap">
+                  <div className="avatar-md" style={{ background: previewBuddy.avatar_color }}>
+                    {initials(previewBuddy.name)}
+                  </div>
+                  <span className="avatar-status-dot" />
+                </div>
+                <div>
+                  <h2 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {previewBuddy.name}
+                    {previewBuddy.is_gmail_verified && (
+                      <BadgeCheck size={15} style={{ color: 'var(--accent)' }} />
+                    )}
+                  </h2>
+                  <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+                    {previewBuddy.college} · {previewBuddy.major}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-close-btn"
+                aria-label="Tutup"
+                onClick={() => setPreviewBuddy(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ marginTop: 12, marginBottom: 16 }}>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>Bio &amp; Minat Belajar</div>
+              {(() => {
+                if (previewBuddy.description === 'this user doesnt have any description yet') {
+                  return (
+                    <p className="buddy-desc is-empty">
+                      Mahasiswa ini belum menuliskan deskripsi belajar.
+                    </p>
+                  );
+                }
+                const parsed = parseBuddyDescription(previewBuddy.description);
+                if (!parsed.isStructured) {
+                  return (
+                    <p style={{ fontSize: 13.5, color: 'var(--ink-secondary)', lineHeight: 1.65 }}>
+                      {previewBuddy.description}
+                    </p>
+                  );
+                }
+                return (
+                  <div className="buddy-bio-structured">
+                    {parsed.mastered.length > 0 && (
+                      <div className="bio-skill-group">
+                        <span className="bio-micro-label">Kuasai</span>
+                        <div className="skill-pill-list">
+                          {parsed.mastered.map((skill) => (
+                            <span key={skill} className="skill-pill is-strength">
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {parsed.learning && (
+                      <div className="bio-goal-row">
+                        <span className="bio-micro-label is-goal">Ingin belajar</span>
+                        <span className="bio-goal-text">{parsed.learning}</span>
+                      </div>
+                    )}
+                    {parsed.character && (
+                      <p className="bio-character-quote">“{parsed.character}”</p>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {previewBuddy.friend_status === 'accepted' && (
+              <div className="contact-box" style={{ marginBottom: 16 }}>
+                <div className="contact-box-head">
+                  <Unlock size={12} /> Kontak Terbuka
+                </div>
+                {previewBuddy.whatsapp && (
+                  <div className="contact-line">
+                    <span className="contact-key">WhatsApp</span>
+                    <span className="contact-val">{previewBuddy.whatsapp}</span>
+                  </div>
+                )}
+                {previewBuddy.instagram && (
+                  <div className="contact-line">
+                    <span className="contact-key">Instagram</span>
+                    <span className="contact-val">{previewBuddy.instagram}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() => setPreviewBuddy(null)}
+              >
+                Tutup
+              </button>
+              {previewBuddy.friend_status === 'none' && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={async () => {
+                    const id = previewBuddy.id;
+                    setPreviewBuddy(null);
+                    await handleSendRequest(id);
+                  }}
+                >
+                  <UserPlus size={13} /> Add Buddy
+                </button>
+              )}
+              {previewBuddy.friend_status === 'pending_sent' && (
+                <span className="status-tag pending">Menunggu Persetujuan</span>
+              )}
             </div>
           </div>
         </div>
