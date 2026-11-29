@@ -56,7 +56,8 @@ npm install
 npm run dev
 ```
 ### 3. Gitpush 
-'''bash 
+```bash 
 git add.
 git commit -m "deskripsi"
 git push
+```
