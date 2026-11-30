@@ -33,7 +33,11 @@ interface LocalDatabase {
   auth_links?: AuthShadowRecord[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+// Vercel serverless has a read-only filesystem; only /tmp is writable.
+const IS_VERCEL = !!process.env.VERCEL;
+const DATA_DIR = IS_VERCEL
+  ? path.join('/tmp', 'data')
+  : path.resolve(process.cwd(), 'data');
 const LOCAL_DB_PATH = path.join(DATA_DIR, 'local-db.json');
 
 const SEED_PROFILES: Profile[] = [
@@ -157,32 +161,40 @@ export class DatabaseService {
   }
 
   private loadLocal() {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (fs.existsSync(LOCAL_DB_PATH)) {
-      try {
-        const raw = fs.readFileSync(LOCAL_DB_PATH, 'utf-8');
-        const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
-        this.localDb = {
-          profiles: parsed.profiles ?? [...SEED_PROFILES],
-          friend_requests: parsed.friend_requests ?? [...SEED_REQUESTS],
-          events: parsed.events ?? [],
-          auth_links: parsed.auth_links ?? [],
-        };
-      } catch {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      if (fs.existsSync(LOCAL_DB_PATH)) {
+        try {
+          const raw = fs.readFileSync(LOCAL_DB_PATH, 'utf-8');
+          const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
+          this.localDb = {
+            profiles: parsed.profiles ?? [...SEED_PROFILES],
+            friend_requests: parsed.friend_requests ?? [...SEED_REQUESTS],
+            events: parsed.events ?? [],
+            auth_links: parsed.auth_links ?? [],
+          };
+        } catch {
+          this.saveLocal();
+        }
+      } else {
         this.saveLocal();
       }
-    } else {
-      this.saveLocal();
+    } catch (err) {
+      console.warn('[DB] loadLocal fs error (serverless?):', err);
     }
   }
 
   private saveLocal() {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(this.localDb, null, 2), 'utf-8');
+    } catch (err) {
+      console.warn('[DB] saveLocal fs error (serverless?):', err);
     }
-    fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(this.localDb, null, 2), 'utf-8');
   }
 
   private isMissingColumnError(err: unknown): boolean {
