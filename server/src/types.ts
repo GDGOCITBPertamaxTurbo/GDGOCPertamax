@@ -12,6 +12,7 @@ export interface Profile {
   whatsapp: string;
   instagram: string;
   avatar_color: string;
+  personality_traits?: string[];
   created_at: string;
 }
 
@@ -24,6 +25,7 @@ export interface PublicProfile {
   major: string;
   description: string;
   avatar_color: string;
+  personality_traits: string[];
   created_at: string;
   is_gmail_verified: boolean;
   friend_status: FriendStatus;

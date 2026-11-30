@@ -21,7 +21,7 @@ export async function signUpWithSupabaseEmail(
   fullName: string
 ) {
   if (!supabase) {
-    throw new Error('Supabase client belum dikonfigurasi.');
+    throw new Error('Supabase client is not configured.');
   }
   const { data, error } = await supabase.auth.signUp({
     email: email.trim().toLowerCase(),
@@ -39,7 +39,7 @@ export async function signUpWithSupabaseEmail(
 
 export async function signInWithSupabasePassword(email: string, password: string) {
   if (!supabase) {
-    throw new Error('Supabase client belum dikonfigurasi.');
+    throw new Error('Supabase client is not configured.');
   }
   const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim().toLowerCase(),
@@ -48,17 +48,17 @@ export async function signInWithSupabasePassword(email: string, password: string
   if (error) {
     if (error.message.toLowerCase().includes('email not confirmed')) {
       throw new Error(
-        'Gmail kamu belum diverifikasi. Silakan buka kotak masuk Gmail dan klik tautan verifikasi dari Supabase terlebih dahulu.'
+        'Your Gmail is not verified yet. Please check your Gmail inbox and click the verification link from Supabase first.'
       );
     }
-    throw new Error('Email Gmail atau password salah.');
+    throw new Error('Invalid Gmail or password.');
   }
   return data;
 }
 
 export async function signInWithGoogleOAuth(): Promise<void> {
   if (!supabase) {
-    throw new Error('Supabase client belum dikonfigurasi (VITE_SUPABASE_ANON_KEY belum diisi).');
+    throw new Error('Supabase client is not configured (VITE_SUPABASE_ANON_KEY is missing).');
   }
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',

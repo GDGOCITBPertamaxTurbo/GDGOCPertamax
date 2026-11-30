@@ -27,7 +27,7 @@ export async function syncSupabaseSession(accessToken: string): Promise<{
     body: JSON.stringify({ access_token: accessToken }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Gagal sinkronisasi sesi Supabase');
+  if (!res.ok) throw new Error(data.error || 'Failed to sync Supabase session');
   return data;
 }
 
@@ -66,7 +66,7 @@ export async function loginWithPassword(email: string, password: string): Promis
     body: JSON.stringify({ email, password }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Email Gmail atau password salah');
+  if (!res.ok) throw new Error(data.error || 'Invalid Gmail or password.');
   return data.profile;
 }
 
@@ -81,6 +81,7 @@ export async function createProfile(
     email?: string;
     password?: string;
     auth_user_id?: string;
+    personality_traits?: string[];
   },
   accessToken?: string | null
 ): Promise<BuddyProfile> {
@@ -108,6 +109,7 @@ export async function updateProfile(
     whatsapp?: string;
     instagram?: string;
     email?: string;
+    personality_traits?: string[];
   }
 ): Promise<BuddyProfile> {
   const res = await fetch(`${API_BASE}/profiles/${profileId}`, {

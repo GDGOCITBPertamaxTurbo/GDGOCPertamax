@@ -23,6 +23,7 @@ interface AuthShadowRecord {
   auth_user_id?: string | null;
   email?: string | null;
   password_hash?: string | null;
+  personality_traits?: string[] | null;
 }
 
 interface LocalDatabase {
@@ -48,6 +49,7 @@ const SEED_PROFILES: Profile[] = [
     whatsapp: '+62 812-3456-7801',
     instagram: '@rakapratama.itb',
     avatar_color: '#0F766E',
+    personality_traits: ['Ambis & Terstruktur', 'Suka Diskusi Aktif'],
     created_at: '2026-11-20T09:00:00.000Z',
   },
   {
@@ -62,6 +64,7 @@ const SEED_PROFILES: Profile[] = [
     whatsapp: '+62 813-9876-5402',
     instagram: '@nadiakusuma_',
     avatar_color: '#B45309',
+    personality_traits: ['Ambis & Terstruktur', 'Pendengar & Eksekutor'],
     created_at: '2026-11-21T10:30:00.000Z',
   },
   {
@@ -76,6 +79,7 @@ const SEED_PROFILES: Profile[] = [
     whatsapp: '+62 857-1122-3303',
     instagram: '@dimas.pens',
     avatar_color: '#1D4ED8',
+    personality_traits: ['Praktis & Langsung Coba', 'Tim Begadang (Night Owl)'],
     created_at: '2026-11-22T14:15:00.000Z',
   },
   {
@@ -90,6 +94,7 @@ const SEED_PROFILES: Profile[] = [
     whatsapp: '+62 811-2233-4404',
     instagram: '@alyaputri.md',
     avatar_color: '#9F1239',
+    personality_traits: ['Fokus Mandiri (Silent Study)', 'Pendengar & Eksekutor'],
     created_at: '2026-11-23T08:45:00.000Z',
   },
   {
@@ -104,6 +109,7 @@ const SEED_PROFILES: Profile[] = [
     whatsapp: '+62 822-5566-7705',
     instagram: '@bagus.unej',
     avatar_color: '#374151',
+    personality_traits: ['Santai & Fleksibel', 'Deadliner / SKS'],
     created_at: '2026-11-24T13:20:00.000Z',
   },
 ];
@@ -187,7 +193,7 @@ export class DatabaseService {
   }
 
   private upsertAuthLink(profile: Profile) {
-    if (!profile.email && !profile.auth_user_id && !profile.password_hash) return;
+    if (!profile.email && !profile.auth_user_id && !profile.password_hash && !profile.personality_traits?.length) return;
     const links = this.localDb.auth_links ?? [];
     const idx = links.findIndex((l) => l.profile_id === profile.id);
     const record: AuthShadowRecord = {
@@ -195,6 +201,7 @@ export class DatabaseService {
       auth_user_id: profile.auth_user_id ?? (idx !== -1 ? links[idx].auth_user_id : null),
       email: profile.email ?? (idx !== -1 ? links[idx].email : null),
       password_hash: profile.password_hash ?? (idx !== -1 ? links[idx].password_hash : null),
+      personality_traits: profile.personality_traits ?? (idx !== -1 ? links[idx].personality_traits : []),
     };
     if (idx !== -1) {
       links[idx] = record;
@@ -207,12 +214,16 @@ export class DatabaseService {
 
   private mergeAuthLink(profile: Profile): Profile {
     const link = (this.localDb.auth_links ?? []).find((l) => l.profile_id === profile.id);
-    if (!link) return profile;
+    const seedTraits = SEED_PROFILES.find((s) => s.id === profile.id)?.personality_traits;
     return {
       ...profile,
-      auth_user_id: profile.auth_user_id ?? link.auth_user_id ?? null,
-      email: profile.email ?? link.email ?? null,
-      password_hash: profile.password_hash ?? link.password_hash ?? null,
+      auth_user_id: profile.auth_user_id ?? link?.auth_user_id ?? null,
+      email: profile.email ?? link?.email ?? null,
+      password_hash: profile.password_hash ?? link?.password_hash ?? null,
+      personality_traits:
+        Array.isArray(profile.personality_traits) && profile.personality_traits.length > 0
+          ? profile.personality_traits
+          : link?.personality_traits ?? seedTraits ?? [],
     };
   }
 
@@ -324,7 +335,7 @@ export class DatabaseService {
         .single();
       if (error) {
         if (this.isMissingColumnError(error)) {
-          const { auth_user_id: _a, email: _e, password_hash: _p, ...legacyProfile } = newProfile;
+          const { auth_user_id: _a, email: _e, password_hash: _p, personality_traits: _pt, ...legacyProfile } = newProfile;
           const retry = await this.supabase
             .from('profiles')
             .insert(legacyProfile)
@@ -367,13 +378,19 @@ export class DatabaseService {
         .maybeSingle();
       if (error) {
         if (this.isMissingColumnError(error)) {
-          const { auth_user_id, email, password_hash, ...legacyUpdates } = cleanUpdates;
-          if (auth_user_id !== undefined || email !== undefined || password_hash !== undefined) {
+          const { auth_user_id, email, password_hash, personality_traits, ...legacyUpdates } = cleanUpdates;
+          if (
+            auth_user_id !== undefined ||
+            email !== undefined ||
+            password_hash !== undefined ||
+            personality_traits !== undefined
+          ) {
             this.upsertAuthLink({
               id,
               auth_user_id,
               email,
               password_hash,
+              personality_traits,
               name: '',
               college: 'ITB',
               major: '',

@@ -14,6 +14,7 @@ export interface BuddyProfile {
   major: string;
   description: string;
   avatar_color: string;
+  personality_traits?: string[];
   created_at: string;
   is_gmail_verified?: boolean;
   friend_status: FriendStatus;

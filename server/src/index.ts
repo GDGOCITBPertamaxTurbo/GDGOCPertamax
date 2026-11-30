@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import cron from 'node-cron';
@@ -97,6 +99,7 @@ function toPublicProfile(
     major: profile.major,
     description: profile.description,
     avatar_color: profile.avatar_color,
+    personality_traits: Array.isArray(profile.personality_traits) ? profile.personality_traits : [],
     created_at: profile.created_at,
     is_gmail_verified: Boolean(profile.email),
     friend_status: friendStatus,
@@ -137,22 +140,22 @@ app.post('/api/auth/login', async (req, res) => {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
     if (!email || !GMAIL_REGEX.test(email)) {
-      return res.status(400).json({ error: 'Masukkan alamat Gmail yang valid (@gmail.com).' });
+      return res.status(400).json({ error: 'Enter a valid Gmail address (@gmail.com).' });
     }
     if (!password) {
-      return res.status(400).json({ error: 'Password wajib diisi.' });
+      return res.status(400).json({ error: 'Password is required.' });
     }
 
     const profile = await db.getProfileByEmail(email);
     if (!profile || !profile.password_hash || !verifyPassword(password, profile.password_hash)) {
-      return res.status(401).json({ error: 'Email Gmail atau password salah.' });
+      return res.status(401).json({ error: 'Invalid Gmail or password.' });
     }
 
     const requests = await db.getFriendRequestsForUser(profile.id);
     res.json({ profile: toPublicProfile(profile, profile.id, requests) });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'Gagal login dengan Gmail' });
+    res.status(500).json({ error: 'Failed to sign in with Gmail' });
   }
 });
 
@@ -165,7 +168,7 @@ app.post('/api/auth/supabase-sync', async (req, res) => {
 
     const authUser = await db.verifySupabaseUser(token);
     if (!authUser) {
-      return res.status(401).json({ error: 'Sesi Supabase tidak valid atau sudah kedaluwarsa' });
+      return res.status(401).json({ error: 'Invalid or expired Supabase session' });
     }
 
     let profile = await db.getProfileByAuthUserId(authUser.id);
@@ -239,19 +242,20 @@ async function handleCreateProfile(req: express.Request, res: express.Response, 
       email,
       password,
       auth_user_id,
+      personality_traits,
     } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
-      return res.status(400).json({ error: 'Nama lengkap wajib diisi' });
+      return res.status(400).json({ error: 'Full name is required' });
     }
     if (!college || typeof college !== 'string' || !isValidCollege(college)) {
       return res.status(400).json({
-        error: `Kampus harus salah satu dari: ${ALLOWED_COLLEGES.join(', ')}`,
+        error: `University must be one of: ${ALLOWED_COLLEGES.join(', ')}`,
       });
     }
     if (!major || typeof major !== 'string' || !isValidMajorForCollege(college, major)) {
       return res.status(400).json({
-        error: `Jurusan "${major}" tidak tersedia untuk ${college}`,
+        error: `Major "${major}" is not available for ${college}`,
       });
     }
 
@@ -264,7 +268,7 @@ async function handleCreateProfile(req: express.Request, res: express.Response, 
 
     if (!normalizedWa && !trimmedIg) {
       return res.status(400).json({
-        error: 'Isi minimal nomor WhatsApp atau username Instagram agar teman yang diterima dapat menghubungimu.',
+        error: 'Provide at least a WhatsApp number or Instagram handle so accepted friends can contact you.',
       });
     }
 
@@ -272,7 +276,7 @@ async function handleCreateProfile(req: express.Request, res: express.Response, 
     if (requirePassword || (typeof password === 'string' && password.length > 0)) {
       if (typeof password !== 'string' || password.length < 6) {
         return res.status(400).json({
-          error: 'Password minimal 6 karakter.',
+          error: 'Password must be at least 6 characters.',
         });
       }
       passwordHash = hashPassword(password);
@@ -285,7 +289,7 @@ async function handleCreateProfile(req: express.Request, res: express.Response, 
     if (token) {
       const authUser = await db.verifySupabaseUser(token);
       if (!authUser) {
-        return res.status(401).json({ error: 'Token Supabase tidak valid' });
+        return res.status(401).json({ error: 'Invalid Supabase token' });
       }
       verifiedAuthUserId = authUser.id;
       verifiedEmail = authUser.email;
@@ -305,18 +309,18 @@ async function handleCreateProfile(req: express.Request, res: express.Response, 
       const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
       if (!normalizedEmail) {
         return res.status(400).json({
-          error: 'Email Gmail wajib diisi untuk membuat akun mahasiswa baru.',
+          error: 'Gmail address is required to create a new student account.',
         });
       }
       if (!GMAIL_REGEX.test(normalizedEmail)) {
         return res.status(400).json({
-          error: 'Gunakan alamat email Gmail yang valid (@gmail.com).',
+          error: 'Use a valid Gmail address (@gmail.com).',
         });
       }
       const existingByEmail = await db.getProfileByEmail(normalizedEmail);
       if (existingByEmail) {
         return res.status(409).json({
-          error: 'Email Gmail ini sudah terdaftar. Satu Gmail hanya untuk satu akun mahasiswa.',
+          error: 'This Gmail address is already registered. One Gmail per student account.',
         });
       }
       verifiedEmail = normalizedEmail;
@@ -328,6 +332,10 @@ async function handleCreateProfile(req: express.Request, res: express.Response, 
     const trimmedDescription = typeof description === 'string' ? description.trim() : '';
     const finalDescription =
       trimmedDescription.length > 0 ? trimmedDescription : DEFAULT_EMPTY_DESCRIPTION;
+
+    const cleanTraits = Array.isArray(personality_traits)
+      ? personality_traits.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).map((t) => t.trim())
+      : [];
 
     const palette = ['#0F766E', '#1D4ED8', '#B45309', '#9F1239', '#374151'];
     const profile = await db.createProfile({
@@ -341,6 +349,7 @@ async function handleCreateProfile(req: express.Request, res: express.Response, 
       whatsapp: normalizedWa,
       instagram: trimmedIg,
       avatar_color: avatar_color || palette[Math.floor(Math.random() * palette.length)],
+      personality_traits: cleanTraits,
     });
 
     const requests = await db.getFriendRequestsForUser(profile.id);
@@ -362,18 +371,18 @@ app.patch('/api/profiles/:id', async (req, res) => {
       return res.status(400).json({ error: 'x-user-id header is required' });
     }
     if (viewerId !== targetId) {
-      return res.status(403).json({ error: 'Kamu hanya dapat mengedit profil milikmu sendiri' });
+      return res.status(403).json({ error: 'You can only edit your own profile' });
     }
 
     const existing = await db.getProfileById(targetId);
     if (!existing) {
-      return res.status(404).json({ error: 'Profil tidak ditemukan' });
+      return res.status(404).json({ error: 'Profile not found' });
     }
 
-    const { name, college, major, description, whatsapp, instagram, email } = req.body ?? {};
+    const { name, college, major, description, whatsapp, instagram, email, personality_traits } = req.body ?? {};
 
     if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
-      return res.status(400).json({ error: 'Nama lengkap tidak boleh kosong' });
+      return res.status(400).json({ error: 'Full name cannot be empty' });
     }
 
     const nextCollege = college !== undefined ? String(college).trim() : existing.college;
@@ -381,12 +390,12 @@ app.patch('/api/profiles/:id', async (req, res) => {
 
     if (!isValidCollege(nextCollege)) {
       return res.status(400).json({
-        error: `Kampus harus salah satu dari: ${ALLOWED_COLLEGES.join(', ')}`,
+        error: `University must be one of: ${ALLOWED_COLLEGES.join(', ')}`,
       });
     }
     if ((college !== undefined || major !== undefined) && !isValidMajorForCollege(nextCollege, nextMajor)) {
       return res.status(400).json({
-        error: `Jurusan "${nextMajor}" tidak tersedia untuk ${nextCollege}`,
+        error: `Major "${nextMajor}" is not available for ${nextCollege}`,
       });
     }
 
@@ -401,7 +410,7 @@ app.patch('/api/profiles/:id', async (req, res) => {
     const nextInstagram = instagram !== undefined ? String(instagram).trim() : existing.instagram;
     if (!nextWhatsapp && !nextInstagram) {
       return res.status(400).json({
-        error: 'Sisakan minimal satu kontak (WhatsApp atau Instagram).',
+        error: 'Keep at least one contact (WhatsApp or Instagram).',
       });
     }
 
@@ -409,13 +418,13 @@ app.patch('/api/profiles/:id', async (req, res) => {
     if (email !== undefined) {
       const cleaned = typeof email === 'string' ? email.trim().toLowerCase() : '';
       if (!cleaned) {
-        return res.status(400).json({ error: 'Setiap akun mahasiswa wajib terhubung dengan satu alamat Gmail.' });
+        return res.status(400).json({ error: 'Each student account must be linked to a Gmail address.' });
       } else if (!GMAIL_REGEX.test(cleaned)) {
-        return res.status(400).json({ error: 'Gunakan alamat email Gmail yang valid (@gmail.com).' });
+        return res.status(400).json({ error: 'Use a valid Gmail address (@gmail.com).' });
       } else {
         const other = await db.getProfileByEmail(cleaned);
         if (other && other.id !== targetId) {
-          return res.status(409).json({ error: 'Email Gmail ini sudah dipakai akun mahasiswa lain.' });
+          return res.status(409).json({ error: 'This Gmail address is already used by another student account.' });
         }
         nextEmail = cleaned;
       }
@@ -437,10 +446,13 @@ app.patch('/api/profiles/:id', async (req, res) => {
       whatsapp: whatsapp !== undefined ? nextWhatsapp : undefined,
       instagram: instagram !== undefined ? nextInstagram : undefined,
       email: nextEmail,
+      personality_traits: Array.isArray(personality_traits)
+        ? personality_traits.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).map((t) => t.trim())
+        : undefined,
     });
 
     if (!updated) {
-      return res.status(404).json({ error: 'Profil tidak ditemukan' });
+      return res.status(404).json({ error: 'Profile not found' });
     }
 
     const requests = await db.getFriendRequestsForUser(targetId);
@@ -459,12 +471,12 @@ app.delete('/api/profiles/:id', async (req, res) => {
       return res.status(400).json({ error: 'x-user-id header is required' });
     }
     if (viewerId !== targetId) {
-      return res.status(403).json({ error: 'Kamu hanya dapat menghapus akun milikmu sendiri' });
+      return res.status(403).json({ error: 'You can only delete your own account' });
     }
 
     const deleted = await db.deleteProfile(targetId);
     if (!deleted) {
-      return res.status(404).json({ error: 'Profil tidak ditemukan' });
+      return res.status(404).json({ error: 'Profile not found' });
     }
 
     res.json({ deleted: true, id: targetId });
@@ -649,6 +661,21 @@ app.post('/api/events/scrape', async (_req, res) => {
     res.status(500).json({ error: 'Failed to scrape events' });
   }
 });
+
+// Serve built Vite frontend in production when client/dist is present
+const clientDistCandidates = [
+  path.resolve(process.cwd(), '../client/dist'),
+  path.resolve(process.cwd(), 'client/dist'),
+];
+const clientDistDir = clientDistCandidates.find((dir) =>
+  fs.existsSync(path.join(dir, 'index.html'))
+);
+if (clientDistDir) {
+  app.use(express.static(clientDistDir));
+  app.get(/^(?!\/api\/).*/, (_req, res) => {
+    res.sendFile(path.join(clientDistDir, 'index.html'));
+  });
+}
 
 const isDirectRun = process.argv[1]?.endsWith('index.ts') || process.argv[1]?.endsWith('index.js');
 if (isDirectRun) {

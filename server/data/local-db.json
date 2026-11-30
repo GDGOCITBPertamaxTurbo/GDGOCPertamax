@@ -102,8 +102,7 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-aws/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2025/08/Pelatihan-Coding-Gratis-oleh-Amazon-Web-Services-AWS.png"
+      "scraped_at": "2026-11-30T13:49:26.051Z"
     },
     {
       "id": "5fe1b9d1640885fb",
@@ -117,8 +116,7 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-jakarta-unggul/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2026/11/Beasiswa-Jakarta-Unggul-Kuliah-S2-Dalam-Negeri-Pemprov-DKI-Jakarta.png"
+      "scraped_at": "2026-11-30T13:49:26.051Z"
     },
     {
       "id": "46bec20c7fc409f4",
@@ -132,8 +130,7 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-arab-saudi-kaust/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2015/08/Beasiswa-Arab-Saudi-S2-S3-KAUST-Fellowship-2.jpg"
+      "scraped_at": "2026-11-30T13:49:26.051Z"
     },
     {
       "id": "726617d36751d988",
@@ -147,68 +144,63 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-meraih-mimpi/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": "https://indbeasiswa.com/wp-content/uploads/2026/11/beasiswa-meraih-mimpi-yurbi-pelajar-mahasiswa-bekasi.jpg"
+      "scraped_at": "2026-11-30T13:49:26.051Z"
     },
     {
-      "id": "3be4d80785cd8ae8",
-      "title": "Kiroween 2026",
-      "category": "Hackathon",
-      "registration_date": "Oct 30 - Dec 04, 2026",
+      "id": "624c8f45a0f9a722",
+      "title": "Belajar di Dicoding Bootcamp Sebelum Memulai Karier Internasional",
+      "category": "Bootcamp",
+      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
       "is_free": true,
-      "price": "Free",
-      "scope": "International",
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
       "mode": "Online",
-      "location_detail": "Online",
-      "source_url": "https://kiroween.devpost.com/",
-      "source_name": "Devpost",
-      "scraped_at": "2026-11-29T17:49:28.022Z",
-      "thumbnail_url": ""
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/belajar-di-dicoding-bootcamp-sebelum-memulai-karier-internasional/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T13:49:26.050Z"
     },
     {
-      "id": "cabc344ecc021b38",
-      "title": "Codegeist 2026: Build with context. Ship with confidence.",
-      "category": "Hackathon",
-      "registration_date": "Oct 27 - Dec 22, 2026",
+      "id": "e6532e8ba8240f18",
+      "title": "AI Camp: A New Chapter of Coding Camp – Let’s Shape the Future with AI!",
+      "category": "Bootcamp",
+      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
       "is_free": true,
-      "price": "Free",
-      "scope": "International",
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
       "mode": "Online",
-      "location_detail": "Online",
-      "source_url": "https://codegeist2026.devpost.com/",
-      "source_name": "Devpost",
-      "scraped_at": "2026-11-29T17:49:28.022Z",
-      "thumbnail_url": ""
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/ai-camp-a-new-chapter-of-coding-camp-lets-shape-the-future-with-ai/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T13:49:26.050Z"
     },
     {
-      "id": "24fb28ea6c456e93",
-      "title": "#BuildHybridAI 2026",
-      "category": "Hackathon",
-      "registration_date": "Nov 11 - 30, 2026",
+      "id": "e2cbacae0e472467",
+      "title": "Terus Belajar Dapat Membawa Kita Melangkah Jauh",
+      "category": "Bootcamp",
+      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
       "is_free": true,
-      "price": "Free",
-      "scope": "International",
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
       "mode": "Online",
-      "location_detail": "Online",
-      "source_url": "https://firebasehybridaihackathon.devpost.com/",
-      "source_name": "Devpost",
-      "scraped_at": "2026-11-29T17:49:28.022Z",
-      "thumbnail_url": ""
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/terus-belajar-dapat-membawa-kita-melangkah-jauh/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T13:49:26.050Z"
     },
     {
-      "id": "34c95b5f29825f75",
-      "title": "Reddit’s Game of the Day Hackathon",
-      "category": "Hackathon",
-      "registration_date": "Nov 11 - Dec 08, 2026",
+      "id": "5fddd247695fc4c2",
+      "title": "A New Learning Path Arrives: Jadi AI-Native Web Developer bersama Pijak 2027",
+      "category": "Bootcamp",
+      "registration_date": "Batch 2027 (cek Dicoding)",
       "is_free": true,
-      "price": "Free",
-      "scope": "International",
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
       "mode": "Online",
-      "location_detail": "Online",
-      "source_url": "https://redditgameofday2026.devpost.com/",
-      "source_name": "Devpost",
-      "scraped_at": "2026-11-29T17:49:28.022Z",
-      "thumbnail_url": ""
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/a-new-learning-path-arrives-jadi-ai-native-web-developer-bersama-pijak-2027/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T13:49:26.050Z"
     },
     {
       "id": "befbf069f43d580c",
@@ -222,8 +214,7 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/beasiswa-unggulan/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-29T17:49:28.026Z",
-      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2026/08/Beasiswa-Unggulan.png"
+      "scraped_at": "2026-11-30T13:49:26.054Z"
     },
     {
       "id": "f316969b56cb7599",
@@ -237,8 +228,7 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/kata-ilmiah/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-29T17:49:28.026Z",
-      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2023/06/Mengecek-Orisinilitas-Suatu-Karya-Ilmiah-dan-Kata-Ilmiah.png"
+      "scraped_at": "2026-11-30T13:49:26.054Z"
     },
     {
       "id": "a4dd7b0c51644406",
@@ -252,8 +242,7 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/berapa-lama-kuliah-s1/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-29T17:49:28.026Z",
-      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2023/05/Berapa-Lama-Kuliah-S1-–-Apa-Bisa-Dipercepat-atau-Diperpanjang.png"
+      "scraped_at": "2026-11-30T13:49:26.054Z"
     },
     {
       "id": "d52f913e06fcc8b9",
@@ -267,8 +256,7 @@
       "location_detail": "Online Application",
       "source_url": "https://seputarkuliah.com/plagiat-adalah/",
       "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-29T17:49:28.026Z",
-      "thumbnail_url": "https://seputarkuliah.com/wp-content/uploads/2023/06/Apa-Pengertiannya-dan-Apa-Saja-Kategorinya.png"
+      "scraped_at": "2026-11-30T13:49:26.054Z"
     },
     {
       "id": "be59e5c0ce26dd31",
@@ -282,8 +270,7 @@
       "location_detail": "Online Application",
       "source_url": "https://beasiswa.id/2026/beasiswa-s2-jakarta-unggul-dari-pemprov-dki-jakarta/",
       "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": ""
+      "scraped_at": "2026-11-30T13:49:26.052Z"
     },
     {
       "id": "343f0f436fe42718",
@@ -297,8 +284,7 @@
       "location_detail": "Online Application",
       "source_url": "https://beasiswa.id/2026/beasiswa-teladan-2027-tanoto-foundation-resmi-dibuka-kuliah-gratis-tunjangan-hidup-hingga-kesempatan-ke-tingkat-global/",
       "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": ""
+      "scraped_at": "2026-11-30T13:49:26.052Z"
     },
     {
       "id": "4882a21e5ef0fc3e",
@@ -312,8 +298,7 @@
       "location_detail": "Online Application",
       "source_url": "https://beasiswa.id/2026/beasiswa-japfa-untuk-anak-negeri-2026-resmi-dibuka-kesempatan-untuk-siswa-sma-dan-mahasiswa/",
       "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": ""
+      "scraped_at": "2026-11-30T13:49:26.052Z"
     },
     {
       "id": "f88280731480e3bd",
@@ -327,8 +312,63 @@
       "location_detail": "Online Application",
       "source_url": "https://beasiswa.id/2026/beasiswa-cimb-niaga-2026-resmi-dibuka/",
       "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-29T17:49:28.025Z",
-      "thumbnail_url": ""
+      "scraped_at": "2026-11-30T13:49:26.052Z"
+    },
+    {
+      "id": "3be4d80785cd8ae8",
+      "title": "Kiroween 2026",
+      "category": "Hackathon",
+      "registration_date": "Oct 30 - Dec 04, 2026",
+      "is_free": true,
+      "price": "Free",
+      "scope": "International",
+      "mode": "Online",
+      "location_detail": "Online",
+      "source_url": "https://kiroween.devpost.com/",
+      "source_name": "Devpost",
+      "scraped_at": "2026-11-30T13:49:26.051Z"
+    },
+    {
+      "id": "cabc344ecc021b38",
+      "title": "Codegeist 2026: Build with context. Ship with confidence.",
+      "category": "Hackathon",
+      "registration_date": "Oct 27 - Dec 22, 2026",
+      "is_free": true,
+      "price": "Free",
+      "scope": "International",
+      "mode": "Online",
+      "location_detail": "Online",
+      "source_url": "https://codegeist2026.devpost.com/",
+      "source_name": "Devpost",
+      "scraped_at": "2026-11-30T13:49:26.051Z"
+    },
+    {
+      "id": "24fb28ea6c456e93",
+      "title": "#BuildHybridAI 2026",
+      "category": "Hackathon",
+      "registration_date": "Nov 11 - 30, 2026",
+      "is_free": true,
+      "price": "Free",
+      "scope": "International",
+      "mode": "Online",
+      "location_detail": "Online",
+      "source_url": "https://firebasehybridaihackathon.devpost.com/",
+      "source_name": "Devpost",
+      "scraped_at": "2026-11-30T13:49:26.051Z"
+    },
+    {
+      "id": "34c95b5f29825f75",
+      "title": "Reddit’s Game of the Day Hackathon",
+      "category": "Hackathon",
+      "registration_date": "Nov 11 - Dec 08, 2026",
+      "is_free": true,
+      "price": "Free",
+      "scope": "International",
+      "mode": "Online",
+      "location_detail": "Online",
+      "source_url": "https://redditgameofday2026.devpost.com/",
+      "source_name": "Devpost",
+      "scraped_at": "2026-11-30T13:49:26.051Z"
     },
     {
       "id": "d4bcf229adce5087",
@@ -342,7 +382,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-tfest-pkn-stan-2026-2208",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "bce42f09722f6cbf",
@@ -356,7 +396,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-rector-cup-usk-2026-2204",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "3e17f7a920556b49",
@@ -370,7 +410,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-blueprint-2026-2202",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "25ed35060d546ae1",
@@ -384,7 +424,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-aksara-festival-2026-2200",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "8e1f6fcb07634060",
@@ -398,7 +438,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-olimpiade-sosiologi-season-4-2190",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "c1686df1586bac93",
@@ -412,7 +452,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-acer-smart-school-awards-assa-2026-2186",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "1afb9de230644b53",
@@ -426,7 +466,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-iit-challenge-2026-2180",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "82bb0d3938e6c1a5",
@@ -440,7 +480,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-youth-entrepreneurship-expo-2027-2160",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "b8244e41122b501b",
@@ -454,7 +494,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-abatasa-13-2201",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "id": "34458d2ff6aae0bc",
@@ -468,7 +508,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-festival-bela-negara--2193",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.042Z"
     },
     {
       "title": "COMPFEST UI — Kompetisi IT & Hackathon Mahasiswa Nasional",
@@ -482,7 +522,7 @@
       "source_url": "https://compfest.id/",
       "source_name": "COMPFEST UI",
       "id": "880ed088d692aa22",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.041Z"
     },
     {
       "title": "Hacktiv8 Full Stack JavaScript Immersive Bootcamp",
@@ -496,7 +536,7 @@
       "source_url": "https://www.hacktiv8.com/",
       "source_name": "Hacktiv8",
       "id": "e58da214d5340a78",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.041Z"
     },
     {
       "title": "Binar Academy Full-Stack Web & Product Bootcamp",
@@ -510,7 +550,7 @@
       "source_url": "https://www.binaracademy.com/",
       "source_name": "Binar Academy",
       "id": "63230dfa14e3f98e",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.041Z"
     },
     {
       "title": "Dicoding Challenge & Developer Event Nasional",
@@ -524,7 +564,7 @@
       "source_url": "https://www.dicoding.com/",
       "source_name": "Dicoding Indonesia",
       "id": "36725faeeee2209e",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.041Z"
     },
     {
       "title": "Google Developer Student Clubs Solution Challenge",
@@ -538,7 +578,7 @@
       "source_url": "https://developers.google.com/community/gdsc-solution-challenge",
       "source_name": "Google Developers",
       "id": "c35864a2ea313349",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.041Z"
     },
     {
       "title": "LPDP Scholarship Official Portal (Kemenkeu RI)",
@@ -552,7 +592,7 @@
       "source_url": "https://lpdp.kemenkeu.go.id/",
       "source_name": "LPDP Kemenkeu",
       "id": "8a2b004c44f7d4eb",
-      "scraped_at": "2026-11-29T17:49:28.018Z"
+      "scraped_at": "2026-11-30T13:49:26.041Z"
     }
   ],
   "auth_links": [
@@ -572,13 +612,53 @@
       "profile_id": "a2842719-4e60-4c92-9f18-58e72943c751",
       "auth_user_id": "3aa8c802-8f81-44e6-8c9b-3cd2dbc0da75",
       "email": "micahkenzie13@gmail.com",
-      "password_hash": "106fd25ec838f73073b2ac750c76091c:7095f75ed4af6b58062548632a171f930dd96986166ad2791257ccd56807ec5c64e7fec39d2e18f05bd3fc060ba13d38e09fee86fa5b481cff7ead0bd83cc5b2"
+      "password_hash": "106fd25ec838f73073b2ac750c76091c:7095f75ed4af6b58062548632a171f930dd96986166ad2791257ccd56807ec5c64e7fec39d2e18f05bd3fc060ba13d38e09fee86fa5b481cff7ead0bd83cc5b2",
+      "personality_traits": [
+        "Ambis & Terstruktur",
+        "Deadliner / SKS",
+        "Santai & Fleksibel",
+        "Pendengar & Eksekutor"
+      ]
     },
     {
       "profile_id": "fc9f1f09-da1c-43cd-a41b-b33b8783155e",
       "auth_user_id": "fc9f1f09-da1c-43cd-a41b-b33b8783155e",
       "email": "mocibtdonly@gmail.com",
-      "password_hash": "efa9bbdb5b77da743449206ed2c82475:8088473f3f4cd57d12c7fd90b276bfb364cf535d99fdd602e8f99f8282d687f791cc56582e8e53c1b42a8265903afa63d5bb236d5138e9ffbb92a98fd9d25d4f"
+      "password_hash": "efa9bbdb5b77da743449206ed2c82475:8088473f3f4cd57d12c7fd90b276bfb364cf535d99fdd602e8f99f8282d687f791cc56582e8e53c1b42a8265903afa63d5bb236d5138e9ffbb92a98fd9d25d4f",
+      "personality_traits": [
+        "Deadliner / SKS",
+        "Santai & Fleksibel",
+        "Pendengar & Eksekutor",
+        "Tim Begadang (Night Owl)"
+      ]
+    },
+    {
+      "profile_id": "4791ec6c-1196-4982-952f-d96ade04fadc",
+      "auth_user_id": "4791ec6c-1196-4982-952f-d96ade04fadc",
+      "email": "ppecutpecut@gmail.com",
+      "password_hash": "d8afc51423ff30283d649d3dcaae0f0f:79a41899dc01d06c30ab5173795dcc59af067259481b3d4b9babfcc23a259b0b1d210454b2056a6da9e589bcc8f56e27b062ae60fa3a27208698f03a227c5094",
+      "personality_traits": [
+        "Deadliner / SKS",
+        "Santai & Fleksibel",
+        "Pendengar & Eksekutor",
+        "Tim Begadang (Night Owl)"
+      ]
+    },
+    {
+      "profile_id": "697e87d7-722a-4606-a59a-7f9cced2c693",
+      "auth_user_id": "697e87d7-722a-4606-a59a-7f9cced2c693",
+      "email": "ppecutpecut@gmail.com",
+      "password_hash": "9d067c53c0e4f251ecedc1873af7fbf7:19816cf6dbd125ec941da6d07bc1b985119c7bb71672ec2f85b01863f83152c787e8c5248c1a4674d502c1c358e97ec67c77cbcf7aec6fb5868879611a1e515d",
+      "personality_traits": [
+        "Ambis & Terstruktur",
+        "Santai & Fleksibel",
+        "Pendengar & Eksekutor",
+        "Fokus Mandiri (Silent Study)",
+        "Praktis & Langsung Coba",
+        "Tim Begadang (Night Owl)",
+        "Suka Diskusi Aktif",
+        "Deadliner / SKS"
+      ]
     }
   ]
 }

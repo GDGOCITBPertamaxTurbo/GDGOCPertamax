@@ -61,6 +61,11 @@ import {
   FriendRequestItem,
   SupabaseAuthUser,
 } from './types';
+import {
+  PERSONALITY_TRAITS,
+  computeBuddyCompatibility,
+  getTraitLabel,
+} from './personality';
 
 type Tab = 'buddies' | 'news' | 'requests' | 'profile';
 type ScopeFilter = 'All' | 'National' | 'International';
@@ -78,6 +83,22 @@ const SPARK_TIPS = [
   'Check the Events tab for the latest hackathons, bootcamps, and scholarships.',
   'Click "Preview" on any student card to quickly inspect their skills and bio.',
 ];
+
+const FIELD_LIMITS = {
+  name: 40,
+  email: 60,
+  passwordMin: 6,
+  passwordMax: 30,
+  bio: 200,
+  whatsapp: 15,
+  instagram: 30,
+} as const;
+
+function charCounterClass(len: number, max: number): string {
+  if (len >= max) return 'char-counter is-full';
+  if (len >= Math.floor(max * 0.85)) return 'char-counter is-near';
+  return 'char-counter';
+}
 
 interface ParsedBuddyBio {
   isStructured: boolean;
@@ -302,6 +323,7 @@ export default function App() {
   const [formDesc, setFormDesc] = useState('');
   const [formWhatsapp, setFormWhatsapp] = useState('');
   const [formInstagram, setFormInstagram] = useState('');
+  const [formTraits, setFormTraits] = useState<string[]>([]);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -314,8 +336,13 @@ export default function App() {
   const [editWhatsapp, setEditWhatsapp] = useState('');
   const [editInstagram, setEditInstagram] = useState('');
   const [editEmail, setEditEmail] = useState('');
+  const [editTraits, setEditTraits] = useState<string[]>([]);
   const [editError, setEditError] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
+
+  function toggleTrait(list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, traitId: string) {
+    setList(list.includes(traitId) ? list.filter((t) => t !== traitId) : [...list, traitId]);
+  }
 
   // Delete Account confirmation modal
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
@@ -409,14 +436,14 @@ export default function App() {
         setShowAuthModal(false);
         setGateTab('signup');
         setFormError(
-          `Gmail ${synced.authUser.email} terverifikasi! Lengkapi data kampus di bawah untuk masuk.`
+          `Gmail ${synced.authUser.email} verified! Complete your campus details below to continue.`
         );
       }
     } catch (err) {
       setAuthUser(null);
       setAuthToken(null);
       setAuthError(
-        err instanceof Error ? err.message : 'Gagal menyinkronkan sesi login Supabase.'
+        err instanceof Error ? err.message : 'Failed to sync Supabase login session.'
       );
     }
   }, []);
@@ -495,6 +522,30 @@ export default function App() {
     [allProfiles, currentUserId]
   );
 
+  const compatibilityByBuddyId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeBuddyCompatibility>>();
+    for (const buddy of visibleBuddies) {
+      map.set(buddy.id, computeBuddyCompatibility(currentUser, buddy));
+    }
+    return map;
+  }, [visibleBuddies, currentUser]);
+
+  const sortedVisibleBuddies = useMemo(() => {
+    if (!currentUser) return visibleBuddies;
+    return [...visibleBuddies].sort((a, b) => {
+      const sa = compatibilityByBuddyId.get(a.id)?.score ?? 0;
+      const sb = compatibilityByBuddyId.get(b.id)?.score ?? 0;
+      return sb - sa;
+    });
+  }, [visibleBuddies, currentUser, compatibilityByBuddyId]);
+
+  const recommendedBuddies = useMemo(() => {
+    if (!currentUser) return [];
+    return sortedVisibleBuddies
+      .filter((b) => (compatibilityByBuddyId.get(b.id)?.score ?? 0) > 0)
+      .slice(0, 4);
+  }, [sortedVisibleBuddies, currentUser, compatibilityByBuddyId]);
+
   const availableFilterMajors = filterCollege
     ? majorsByCollege[filterCollege as College] ?? []
     : [];
@@ -508,8 +559,8 @@ export default function App() {
     await sendFriendRequest(currentUserId, receiverId);
     await loadProfilesAndRequests(currentUserId);
     pushToast(
-      'Sinyal Pertemanan Terkirim!',
-      target ? `Menunggu ${target.name} menerima ajakanmu.` : 'Menunggu persetujuan.',
+      'Buddy Request Sent!',
+      target ? `Waiting for ${target.name} to accept.` : 'Awaiting approval.',
       'violet'
     );
   }
@@ -519,9 +570,9 @@ export default function App() {
     await respondFriendRequest(currentUserId, requestId, status);
     await loadProfilesAndRequests(currentUserId);
     if (status === 'accepted') {
-      pushToast('Yeay! Koneksi Terbuka', 'Kontak WhatsApp & Instagram sekarang bisa dilihat.', 'violet');
+      pushToast('Connected!', 'WhatsApp & Instagram contacts are now visible.', 'violet');
     } else {
-      pushToast('Permintaan Dilewati', 'Kamu bisa fokus ke rekan belajar lainnya.', 'cool');
+      pushToast('Request Declined', 'You can focus on other study partners.', 'cool');
     }
   }
 
@@ -532,7 +583,7 @@ export default function App() {
     try {
       await signInWithGoogleOAuth();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Gagal memulai login Google');
+      setAuthError(err instanceof Error ? err.message : 'Failed to start Google login');
       setAuthLoading(false);
     }
   }
@@ -543,11 +594,19 @@ export default function App() {
     setAuthMessage('');
     const normalized = loginEmail.trim().toLowerCase();
     if (!normalized || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(normalized)) {
-      setAuthError('Masukkan alamat Gmail yang valid (@gmail.com).');
+      setAuthError('Enter a valid Gmail address (@gmail.com).');
+      return;
+    }
+    if (normalized.length > FIELD_LIMITS.email) {
+      setAuthError(`Email must be at most ${FIELD_LIMITS.email} characters.`);
       return;
     }
     if (!loginPassword) {
-      setAuthError('Password wajib diisi.');
+      setAuthError('Password is required.');
+      return;
+    }
+    if (loginPassword.length < FIELD_LIMITS.passwordMin || loginPassword.length > FIELD_LIMITS.passwordMax) {
+      setAuthError(`Password must be ${FIELD_LIMITS.passwordMin}–${FIELD_LIMITS.passwordMax} characters.`);
       return;
     }
     setAuthLoading(true);
@@ -564,7 +623,7 @@ export default function App() {
           }
         } catch (supaErr) {
           const msg = supaErr instanceof Error ? supaErr.message : '';
-          if (msg.toLowerCase().includes('diverifikasi')) {
+          if (msg.toLowerCase().includes('not verified')) {
             throw supaErr;
           }
           // Fall back to backend password check for accounts created without Supabase Auth client
@@ -581,7 +640,7 @@ export default function App() {
       setSwitcherList(fresh);
       setAllProfiles(fresh);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Email Gmail atau password salah');
+      setAuthError(err instanceof Error ? err.message : 'Invalid Gmail or password');
     } finally {
       setAuthLoading(false);
     }
@@ -605,21 +664,46 @@ export default function App() {
   async function handleCreateBiodata(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
-    const effectiveEmail = (authUser?.email || formEmail).trim().toLowerCase();
-    if (!effectiveEmail || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(effectiveEmail)) {
-      setFormError('Wajib menggunakan alamat Gmail yang valid (@gmail.com).');
+    const trimmedName = formName.trim();
+    if (!trimmedName || trimmedName.length > FIELD_LIMITS.name) {
+      setFormError(`Full name is required (max ${FIELD_LIMITS.name} characters).`);
       return;
     }
-    if (!authToken && formPassword.length < 6) {
-      setFormError('Password minimal 6 karakter.');
+    const effectiveEmail = (authUser?.email || formEmail).trim().toLowerCase();
+    if (!effectiveEmail || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(effectiveEmail)) {
+      setFormError('A valid Gmail address (@gmail.com) is required.');
+      return;
+    }
+    if (effectiveEmail.length > FIELD_LIMITS.email) {
+      setFormError(`Email must be at most ${FIELD_LIMITS.email} characters.`);
+      return;
+    }
+    if (!authToken && (formPassword.length < FIELD_LIMITS.passwordMin || formPassword.length > FIELD_LIMITS.passwordMax)) {
+      setFormError(`Password must be ${FIELD_LIMITS.passwordMin}–${FIELD_LIMITS.passwordMax} characters.`);
+      return;
+    }
+    if (formDesc.trim().length > FIELD_LIMITS.bio) {
+      setFormError(`Description must be at most ${FIELD_LIMITS.bio} characters.`);
+      return;
+    }
+    if (formWhatsapp.length > FIELD_LIMITS.whatsapp) {
+      setFormError(`WhatsApp must be at most ${FIELD_LIMITS.whatsapp} digits.`);
+      return;
+    }
+    if (formInstagram.trim().length > FIELD_LIMITS.instagram) {
+      setFormError(`Instagram handle must be at most ${FIELD_LIMITS.instagram} characters.`);
       return;
     }
     if (!formCollege) {
-      setFormError('Pilih kampus terlebih dahulu.');
+      setFormError('Please select a university first.');
       return;
     }
     if (!formMajor) {
-      setFormError('Pilih jurusan terlebih dahulu.');
+      setFormError('Please select a major first.');
+      return;
+    }
+    if (formTraits.length === 0) {
+      setFormError('Please select at least 1 personality trait.');
       return;
     }
     setSubmitting(true);
@@ -650,6 +734,7 @@ export default function App() {
           email: effectiveEmail,
           password: formPassword || undefined,
           auth_user_id: supabaseAuthUserId,
+          personality_traits: formTraits,
         },
         activeToken
       );
@@ -663,11 +748,12 @@ export default function App() {
       setFormDesc('');
       setFormWhatsapp('');
       setFormInstagram('');
+      setFormTraits([]);
 
       if (requiresEmailVerification) {
         setLoginEmail(effectiveEmail);
         setAuthMessage(
-          `Akun terdaftar! Silakan buka kotak masuk ${effectiveEmail} untuk verifikasi Gmail lewat Supabase, lalu Log In di bawah.`
+          `Account registered! Please check your inbox at ${effectiveEmail} to verify via Supabase, then Log In below.`
         );
         setGateTab('login');
         return;
@@ -679,7 +765,7 @@ export default function App() {
       setSwitcherList(fresh);
       setAllProfiles(fresh);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Gagal menyimpan akun');
+      setFormError(err instanceof Error ? err.message : 'Failed to save account');
     } finally {
       setSubmitting(false);
     }
@@ -698,6 +784,7 @@ export default function App() {
     setEditWhatsapp(unformatWhatsAppToDigits(currentUser.whatsapp ?? ''));
     setEditInstagram(currentUser.instagram ?? '');
     setEditEmail(currentUser.email ?? '');
+    setEditTraits(Array.isArray(currentUser.personality_traits) ? currentUser.personality_traits : []);
     setEditError('');
     setShowEditModal(true);
   }
@@ -706,17 +793,21 @@ export default function App() {
     e.preventDefault();
     if (!currentUserId) return;
     setEditError('');
-    if (!editName.trim()) {
-      setEditError('Nama lengkap tidak boleh kosong.');
+    if (!editName.trim() || editName.trim().length > FIELD_LIMITS.name) {
+      setEditError(`Full name is required (max ${FIELD_LIMITS.name} characters).`);
       return;
     }
     const normalizedEditEmail = editEmail.trim().toLowerCase();
     if (!normalizedEditEmail || !/^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(normalizedEditEmail)) {
-      setEditError('Setiap akun mahasiswa wajib memiliki alamat Gmail yang valid (@gmail.com).');
+      setEditError('Each student account must have a valid Gmail address (@gmail.com).');
+      return;
+    }
+    if (normalizedEditEmail.length > FIELD_LIMITS.email) {
+      setEditError(`Email must be at most ${FIELD_LIMITS.email} characters.`);
       return;
     }
     if (!editCollege || !editMajor) {
-      setEditError('Pilih kampus dan jurusan terlebih dahulu.');
+      setEditError('Please select a university and major first.');
       return;
     }
     setEditSubmitting(true);
@@ -725,18 +816,19 @@ export default function App() {
         name: editName.trim(),
         college: editCollege,
         major: editMajor,
-        description: editDesc.trim(),
-        whatsapp: editWhatsapp.trim(),
-        instagram: editInstagram.trim(),
+        description: editDesc.trim().slice(0, FIELD_LIMITS.bio),
+        whatsapp: editWhatsapp.trim().slice(0, FIELD_LIMITS.whatsapp),
+        instagram: editInstagram.trim().slice(0, FIELD_LIMITS.instagram),
         email: normalizedEditEmail,
+        personality_traits: editTraits,
       });
       setShowEditModal(false);
       const fresh = await fetchProfiles({ viewerId: currentUserId });
       setSwitcherList(fresh);
       setAllProfiles(fresh);
-      pushToast('Profil Diperbarui!', 'Biodata barumu sudah tampil di direktori.', 'violet');
+      pushToast('Profile Updated!', 'Your updated bio is now live in the directory.', 'violet');
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Gagal memperbarui profil');
+      setEditError(err instanceof Error ? err.message : 'Failed to update profile');
     } finally {
       setEditSubmitting(false);
     }
@@ -768,7 +860,7 @@ export default function App() {
       setActiveTab('buddies');
       setGateTab('login');
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Gagal menghapus akun');
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete account');
     } finally {
       setDeletingAccount(false);
     }
@@ -780,7 +872,7 @@ export default function App() {
     try {
       const res = await triggerScrape();
       setScrapeInfo(
-        `Diperbarui: ${res.totalEvents} agenda (${res.liveScrapedCount} diambil langsung dari portal).`
+        `Updated: ${res.totalEvents} events (${res.liveScrapedCount} scraped live from portals).`
       );
       const filtered = res.events.filter((e) => {
         if (eventCategory !== 'All' && e.category !== eventCategory) return false;
@@ -788,10 +880,10 @@ export default function App() {
         return true;
       });
       setEvents(prioritizeThumbnails(filtered));
-      pushToast('Agenda Disegarkan!', `${res.totalEvents} info lomba & beasiswa siap dicek.`, 'cool');
+      pushToast('Events Refreshed!', `${res.totalEvents} competitions & scholarships ready to browse.`, 'cool');
     } catch {
-      setScrapeInfo('Gagal mengambil data terbaru, menampilkan daftar tersimpan.');
-      pushToast('Menampilkan Data Tersimpan', 'Koneksi portal sedang sibuk.', 'warn');
+      setScrapeInfo('Failed to fetch latest data, showing cached list.');
+      pushToast('Showing Cached Data', 'Portal connection is busy.', 'warn');
     } finally {
       setScraping(false);
     }
@@ -810,35 +902,60 @@ export default function App() {
         <div className="grain-overlay" aria-hidden="true" />
 
         <div className="auth-gate-layout">
-          {/* Left Editorial Showcase with Real Botanical Photography */}
-          <aside className="auth-showcase" aria-label="Tentang Ruang Antara">
-            <img
-              src="/images/botanical-real.jpg"
-              alt="Dedaunan ungu gelap bernuansa Midnight Botanical"
-              className="auth-showcase-img"
-            />
-            <div className="auth-showcase-scrim" />
+          {/* Left Editorial Showcase with Gist Sunset Gradient & 3-Layer Mountains */}
+          <aside className="auth-showcase" aria-label="About Ruangantara">
+            <svg
+              className="auth-showcase-mountains"
+              viewBox="0 0 400 300"
+              preserveAspectRatio="xMidYMax slice"
+              aria-hidden="true"
+            >
+              <defs>
+                <filter id="b3" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="3.5" /></filter>
+                <filter id="b2"><feGaussianBlur stdDeviation="2" /></filter>
+                <filter id="b1"><feGaussianBlur stdDeviation=".9" /></filter>
+                <filter id="bs" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9" /></filter>
+                <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#E77AB8" /><stop offset="1" stopColor="#FFA582" /></linearGradient>
+                <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#9B4FC4" /><stop offset="1" stopColor="#E0587A" /></linearGradient>
+                <linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4A2399" /><stop offset="1" stopColor="#7B2F95" /></linearGradient>
+                <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFD9A8" stopOpacity="0" /><stop offset="1" stopColor="#FFD9A8" stopOpacity=".65" /></linearGradient>
+              </defs>
+              <circle cx="200" cy="120" r="44" fill="#FFE27A" filter="url(#bs)" opacity=".9" />
+              <g filter="url(#b3)" opacity=".62">
+                <path d="M-10 190 L50 138 L82 165 L128 102 L172 160 L218 118 L262 170 L312 110 L362 160 L410 132 V300 H-10Z" fill="url(#g1)" />
+              </g>
+              <rect y="150" width="400" height="60" fill="url(#mist)" />
+              <g filter="url(#b2)" opacity=".8">
+                <path d="M-10 232 L58 182 L100 208 L176 68 L256 208 L300 160 L346 196 L410 150 V300 H-10Z" fill="url(#g2)" />
+                <path d="M176 68 L153 112 L167 106 L176 124 L187 104 L201 112Z" fill="#FFF1E2" opacity=".85" />
+              </g>
+              <rect y="190" width="400" height="60" fill="url(#mist)" opacity=".8" />
+              <g filter="url(#b1)" opacity=".92">
+                <path d="M-10 258 L70 208 L120 242 L190 188 L252 246 L322 202 L410 252 V300 H-10Z" fill="url(#g3)" />
+              </g>
+              <path d="M-10 272 Q100 252 200 266 T410 258 V300 H-10Z" fill="#0B6E6E" opacity=".85" filter="url(#b1)" />
+            </svg>
             <div className="auth-showcase-top">
               <span className="editorial-pill">
-                <Sparkles size={12} /> 5 Kampus Terhubung
+                <Sparkles size={12} /> 5 Universities Connected
               </span>
             </div>
             <div className="auth-showcase-bottom">
               <h2 className="auth-showcase-headline">
-                Temukan rekan belajar yang{' '}
-                <span className="serif-italic">sefrekuensi.</span>
+                Competitions are better with the{' '}
+                <span className="serif-italic">right team.</span>
               </h2>
               <p className="auth-showcase-copy">
-                Ruang kolaborasi mahasiswa ITB, ITS, PENS, UNAIR, dan Universitas Jember — lengkap dengan kurasi hackathon &amp; beasiswa.
+                Find study partners across ITB, ITS, PENS, UNAIR, and Universitas Jember — with curated hackathon &amp; scholarship briefs.
               </p>
               <div className="auth-floating-notes">
                 <div className="floating-note-card">
                   <Lock size={13} />
-                  <span>Kontak WA &amp; IG aman sampai kamu menyetujui</span>
+                  <span>WA &amp; IG contacts stay private until you approve</span>
                 </div>
                 <div className="floating-note-card">
                   <Compass size={13} />
-                  <span>Update lomba &amp; beasiswa otomatis</span>
+                  <span>Auto-updated competitions &amp; scholarships</span>
                 </div>
               </div>
             </div>
@@ -848,9 +965,9 @@ export default function App() {
           <div className="auth-gate-brand">
             <div className="brand-mark">RA</div>
             <div style={{ flex: 1 }}>
-              <h1 className="auth-gate-title">Ruang Antara</h1>
+              <h1 className="auth-gate-title">Ruangantara</h1>
               <p className="auth-gate-sub">
-                Kolaborasi Belajar &amp; Info Lomba Lintas Kampus
+                Cross-Campus Study &amp; Competition Hub
               </p>
             </div>
             <button
@@ -858,7 +975,7 @@ export default function App() {
               className="theme-toggle"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-              title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+              title={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
             >
               {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
             </button>
@@ -874,7 +991,7 @@ export default function App() {
                 setFormError('');
               }}
             >
-              Log In (Masuk)
+              Log In
             </button>
             <button
               type="button"
@@ -886,7 +1003,7 @@ export default function App() {
                 setFormError('');
               }}
             >
-              Sign Up (Daftar)
+              Sign Up
             </button>
           </div>
 
@@ -897,15 +1014,21 @@ export default function App() {
 
               <form onSubmit={handlePasswordLogin}>
                 <div className="form-group">
-                  <label className="form-label" htmlFor="gate-login-gmail">
-                    Email Gmail Terverifikasi
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="gate-login-gmail">
+                      Verified Gmail
+                    </label>
+                    <span className={charCounterClass(loginEmail.length, FIELD_LIMITS.email)}>
+                      {loginEmail.length}/{FIELD_LIMITS.email}
+                    </span>
+                  </div>
                   <input
                     id="gate-login-gmail"
                     type="email"
                     className="form-control"
                     required
-                    placeholder="nama.kamu@gmail.com"
+                    maxLength={FIELD_LIMITS.email}
+                    placeholder="you@gmail.com"
                     value={loginEmail}
                     disabled={authLoading}
                     onChange={(e) => setLoginEmail(e.target.value)}
@@ -913,15 +1036,22 @@ export default function App() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label" htmlFor="gate-login-password">
-                    Password
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="gate-login-password">
+                      Password
+                    </label>
+                    <span className={charCounterClass(loginPassword.length, FIELD_LIMITS.passwordMax)}>
+                      {loginPassword.length}/{FIELD_LIMITS.passwordMax}
+                    </span>
+                  </div>
                   <input
                     id="gate-login-password"
                     type="password"
                     className="form-control"
                     required
-                    placeholder="Masukkan password akunmu"
+                    minLength={FIELD_LIMITS.passwordMin}
+                    maxLength={FIELD_LIMITS.passwordMax}
+                    placeholder={`Enter your password (${FIELD_LIMITS.passwordMin}–${FIELD_LIMITS.passwordMax} chars)`}
                     value={loginPassword}
                     disabled={authLoading}
                     onChange={(e) => setLoginPassword(e.target.value)}
@@ -934,14 +1064,14 @@ export default function App() {
                   style={{ width: '100%', padding: '11px 16px', marginTop: 4 }}
                   disabled={authLoading || !loginEmail.trim() || !loginPassword}
                 >
-                  {authLoading ? 'Memverifikasi...' : 'Log In ke Ruang Antara'}
+                  {authLoading ? 'Verifying...' : 'Log In to Ruangantara'}
                 </button>
               </form>
 
               {isSupabaseAuthEnabled && (
                 <>
                   <div className="or-divider">
-                    <span>atau masuk dengan Google</span>
+                    <span>or sign in with Google</span>
                   </div>
                   <button
                     type="button"
@@ -950,7 +1080,7 @@ export default function App() {
                     onClick={handleGoogleLogin}
                   >
                     <GoogleMark />
-                    <span>Lanjutkan dengan Akun Google (Gmail)</span>
+                    <span>Continue with Google (Gmail)</span>
                   </button>
                 </>
               )}
@@ -963,15 +1093,21 @@ export default function App() {
 
               <form onSubmit={handleCreateBiodata}>
                 <div className="form-group">
-                  <label className="form-label" htmlFor="gate-name">
-                    Nama Lengkap
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="gate-name">
+                      Full Name
+                    </label>
+                    <span className={charCounterClass(formName.length, FIELD_LIMITS.name)}>
+                      {formName.length}/{FIELD_LIMITS.name}
+                    </span>
+                  </div>
                   <input
                     id="gate-name"
                     className="form-control"
                     type="text"
                     required
-                    placeholder="cth. Sarah Wijaya"
+                    maxLength={FIELD_LIMITS.name}
+                    placeholder="e.g. Sarah Wijaya"
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                   />
@@ -979,15 +1115,21 @@ export default function App() {
 
                 <div className="form-row">
                   <div className="form-group" style={{ flex: 1 }}>
-                    <label className="form-label" htmlFor="gate-email">
-                      Email Gmail
-                    </label>
+                    <div className="label-row">
+                      <label className="form-label" htmlFor="gate-email">
+                        Email Gmail
+                      </label>
+                      <span className={charCounterClass((authUser?.email || formEmail).length, FIELD_LIMITS.email)}>
+                        {(authUser?.email || formEmail).length}/{FIELD_LIMITS.email}
+                      </span>
+                    </div>
                     <input
                       id="gate-email"
                       className="form-control"
                       type="email"
                       required
-                      placeholder="nama@gmail.com"
+                      maxLength={FIELD_LIMITS.email}
+                      placeholder="name@gmail.com"
                       disabled={Boolean(authUser?.email)}
                       value={authUser?.email || formEmail}
                       onChange={(e) => setFormEmail(e.target.value)}
@@ -995,16 +1137,22 @@ export default function App() {
                   </div>
                   {!authToken && (
                     <div className="form-group" style={{ flex: 1 }}>
-                      <label className="form-label" htmlFor="gate-password">
-                        Password <span className="form-optional">(Min. 6)</span>
-                      </label>
+                      <div className="label-row">
+                        <label className="form-label" htmlFor="gate-password">
+                          Password <span className="form-optional">({FIELD_LIMITS.passwordMin}–{FIELD_LIMITS.passwordMax})</span>
+                        </label>
+                        <span className={charCounterClass(formPassword.length, FIELD_LIMITS.passwordMax)}>
+                          {formPassword.length}/{FIELD_LIMITS.passwordMax}
+                        </span>
+                      </div>
                       <input
                         id="gate-password"
                         className="form-control"
                         type="password"
                         required
-                        minLength={6}
-                        placeholder="Minimal 6 karakter"
+                        minLength={FIELD_LIMITS.passwordMin}
+                        maxLength={FIELD_LIMITS.passwordMax}
+                        placeholder={`${FIELD_LIMITS.passwordMin}–${FIELD_LIMITS.passwordMax} characters`}
                         value={formPassword}
                         onChange={(e) => setFormPassword(e.target.value)}
                       />
@@ -1015,7 +1163,7 @@ export default function App() {
                 <div className="form-row">
                   <div className="form-group" style={{ flex: 1 }}>
                     <label className="form-label" htmlFor="gate-college">
-                      Asal Kampus
+                      University
                     </label>
                     <select
                       id="gate-college"
@@ -1027,7 +1175,7 @@ export default function App() {
                         setFormMajor('');
                       }}
                     >
-                      <option value="">— Pilih kampus —</option>
+                      <option value="">— Select university —</option>
                       {colleges.map((c) => (
                         <option key={c} value={c}>
                           {c}
@@ -1038,7 +1186,7 @@ export default function App() {
 
                   <div className="form-group" style={{ flex: 1 }}>
                     <label className="form-label" htmlFor="gate-major">
-                      Jurusan
+                      Major
                     </label>
                     <select
                       id="gate-major"
@@ -1049,7 +1197,7 @@ export default function App() {
                       onChange={(e) => setFormMajor(e.target.value)}
                     >
                       <option value="">
-                        {formCollege ? '— Pilih jurusan —' : '— Pilih kampus dulu —'}
+                        {formCollege ? '— Select major —' : '— Select university first —'}
                       </option>
                       {availableFormMajors.map((m) => (
                         <option key={m} value={m}>
@@ -1061,14 +1209,50 @@ export default function App() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label" htmlFor="gate-desc">
-                    Deskripsi <span className="form-optional">(Opsional)</span>
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label">
+                      Personality Traits <span className="form-optional">(Select 1 or more)</span>
+                    </label>
+                    <span className="char-counter">{formTraits.length} selected</span>
+                  </div>
+                  <div className="trait-checklist-grid" role="group" aria-label="Personality Traits">
+                    {PERSONALITY_TRAITS.map((trait) => {
+                      const checked = formTraits.includes(trait.id);
+                      return (
+                        <label
+                          key={trait.id}
+                          className={`trait-check-card ${checked ? 'is-selected' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleTrait(formTraits, setFormTraits, trait.id)}
+                          />
+                          <span>
+                            <span className="trait-check-label">{trait.label}</span>
+                            <span className="trait-check-hint">{trait.hint}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="gate-desc">
+                      Description <span className="form-optional">(Optional)</span>
+                    </label>
+                    <span className={charCounterClass(formDesc.length, FIELD_LIMITS.bio)}>
+                      {formDesc.length}/{FIELD_LIMITS.bio}
+                    </span>
+                  </div>
                   <textarea
                     id="gate-desc"
                     className="form-control"
                     rows={2}
-                    placeholder="Keahlian, topik belajar, atau karaktermu (opsional)..."
+                    maxLength={FIELD_LIMITS.bio}
+                    placeholder="Your skills, study topics, or character (optional)..."
                     value={formDesc}
                     onChange={(e) => setFormDesc(e.target.value)}
                   />
@@ -1076,18 +1260,26 @@ export default function App() {
 
                 <div className="form-row">
                   <div className="form-group" style={{ flex: 1 }}>
-                    <label className="form-label" htmlFor="gate-wa">
-                      WhatsApp <span className="form-optional">(Angka saja)</span>
-                    </label>
+                    <div className="label-row">
+                      <label className="form-label" htmlFor="gate-wa">
+                        WhatsApp <span className="form-optional">(Digits only)</span>
+                      </label>
+                      <span className={charCounterClass(formWhatsapp.length, FIELD_LIMITS.whatsapp)}>
+                        {formWhatsapp.length}/{FIELD_LIMITS.whatsapp}
+                      </span>
+                    </div>
                     <input
                       id="gate-wa"
                       className="form-control"
                       type="tel"
                       inputMode="numeric"
                       pattern="[0-9]*"
+                      maxLength={FIELD_LIMITS.whatsapp}
                       placeholder="089234567890"
                       value={formWhatsapp}
-                      onChange={(e) => setFormWhatsapp(sanitizeDigitsOnly(e.target.value))}
+                      onChange={(e) =>
+                        setFormWhatsapp(sanitizeDigitsOnly(e.target.value).slice(0, FIELD_LIMITS.whatsapp))
+                      }
                     />
                     {formWhatsapp && (
                       <div className="wa-preview-tag">
@@ -1096,13 +1288,19 @@ export default function App() {
                     )}
                   </div>
                   <div className="form-group" style={{ flex: 1 }}>
-                    <label className="form-label" htmlFor="gate-ig">
-                      Instagram <span className="form-optional">(Privat)</span>
-                    </label>
+                    <div className="label-row">
+                      <label className="form-label" htmlFor="gate-ig">
+                        Instagram <span className="form-optional">(Private)</span>
+                      </label>
+                      <span className={charCounterClass(formInstagram.length, FIELD_LIMITS.instagram)}>
+                        {formInstagram.length}/{FIELD_LIMITS.instagram}
+                      </span>
+                    </div>
                     <input
                       id="gate-ig"
                       className="form-control"
                       type="text"
+                      maxLength={FIELD_LIMITS.instagram}
                       placeholder="@username"
                       value={formInstagram}
                       onChange={(e) => setFormInstagram(e.target.value)}
@@ -1116,7 +1314,7 @@ export default function App() {
                   disabled={submitting}
                   style={{ width: '100%', padding: '11px 16px', marginTop: 4 }}
                 >
-                  {submitting ? 'Mendaftarkan...' : 'Sign Up & Masuk ke Ruang Antara'}
+                  {submitting ? 'Signing up...' : 'Sign Up & Enter Ruangantara'}
                 </button>
               </form>
             </>
@@ -1151,7 +1349,7 @@ export default function App() {
               <button
                 type="button"
                 className="cute-toast-close"
-                aria-label="Tutup notifikasi"
+                aria-label="Close notification"
                 onClick={() => dismissToast(t.id)}
               >
                 <X size={13} />
@@ -1168,8 +1366,8 @@ export default function App() {
           <div className="brand-wrap">
             <div className="brand-mark">RA</div>
             <div>
-              <div className="brand-name">Ruang Antara</div>
-              <div className="brand-sub">Direktori Belajar &amp; Lomba Lintas Kampus</div>
+              <div className="brand-name">Ruangantara</div>
+              <div className="brand-sub">Cross-Campus Study &amp; Competition Directory</div>
             </div>
           </div>
 
@@ -1179,7 +1377,7 @@ export default function App() {
               className="theme-toggle"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-              title={theme === 'light' ? 'Mode Gelap' : 'Mode Terang'}
+              title={theme === 'light' ? 'Dark Mode' : 'Light Mode'}
             >
               {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
             </button>
@@ -1193,15 +1391,15 @@ export default function App() {
               >
                 <div
                   className="avatar-sm"
-                  style={{ background: currentUser?.avatar_color ?? '#6b3a7d' }}
+                  style={{ background: currentUser?.avatar_color ?? '#6B3BD8' }}
                 >
                   {currentUser ? initials(currentUser.name) : '?'}
                 </div>
                 <span className="account-pill-label">
-                  {currentUser ? currentUser.name : 'Masuk'}
+                  {currentUser ? currentUser.name : 'Sign In'}
                 </span>
                 {currentUser?.is_gmail_verified && (
-                  <BadgeCheck size={14} color="currentColor" style={{ color: 'var(--accent)' }} aria-label="Akun Gmail terhubung" />
+                  <BadgeCheck size={14} color="currentColor" style={{ color: 'var(--accent)' }} aria-label="Gmail account connected" />
                 )}
                 <ChevronDown size={14} style={{ color: 'var(--ink-muted)' }} />
               </button>
@@ -1211,7 +1409,7 @@ export default function App() {
                   <div className="auth-session-pill">
                     <Mail size={13} style={{ color: 'var(--accent)' }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="auth-session-label">Akun Aktif</div>
+                      <div className="auth-session-label">Active Account</div>
                       <div className="auth-session-email">
                         {currentUser.email || authUser?.email || currentUser.name}
                       </div>
@@ -1229,7 +1427,7 @@ export default function App() {
                       }}
                     >
                       <User size={13} />
-                      <span>Profil Saya</span>
+                      <span>My Profile</span>
                     </button>
 
                     <button
@@ -1239,7 +1437,7 @@ export default function App() {
                       onClick={handleSignOut}
                     >
                       <LogOut size={13} />
-                      <span>Keluar (Log Out)</span>
+                      <span>Sign Out</span>
                     </button>
 
                     <button
@@ -1253,7 +1451,7 @@ export default function App() {
                       }}
                     >
                       <Trash2 size={13} />
-                      <span>Hapus Akun</span>
+                      <span>Delete Account</span>
                     </button>
                   </div>
                 </div>
@@ -1268,18 +1466,18 @@ export default function App() {
         {!currentUser && (
           <section className="onboarding-strip">
             <div className="onboarding-copy">
-              <div className="eyebrow">Akses Penuh</div>
-              <h2 className="onboarding-title">Masuk untuk mulai berkolaborasi</h2>
+              <div className="eyebrow">Full Access</div>
+              <h2 className="onboarding-title">Sign in to start collaborating</h2>
               <p className="onboarding-sub">
-                Hubungkan akun Gmail lewat Supabase atau buat profil mahasiswa untuk mengirim permintaan belajar.
+                Connect your Gmail via Supabase or create a student profile to start networking.
               </p>
             </div>
             <div className="onboarding-actions">
               <button className="btn-google" onClick={() => setShowAuthModal(true)}>
-                <GoogleMark /> Masuk dengan Gmail
+                <GoogleMark /> Sign in with Gmail
               </button>
               <button className="btn-primary" onClick={() => setShowBiodataModal(true)}>
-                <Plus size={14} /> Buat Profil
+                <Plus size={14} /> Create Profile
               </button>
             </div>
           </section>
@@ -1292,12 +1490,12 @@ export default function App() {
             {/* Editorial Asymmetric Hero Banner */}
             <section className="editorial-hero">
               <div className="editorial-hero-copy">
-                <div className="eyebrow">Jejaring Akademik</div>
+                <div className="eyebrow">Academic Network</div>
                 <h1 className="editorial-hero-title">
-                  Cari Teman <span className="serif-italic">Belajar</span> &amp; Tim Lomba
+                  Find Study <span className="serif-italic">Partners</span> &amp; Competition Teams
                 </h1>
                 <p className="editorial-hero-sub">
-                  Tukar keahlian dengan mahasiswa terkurasi dari ITB, ITS, PENS, UNAIR, dan Universitas Jember.
+                  Exchange skills with curated students from ITB, ITS, PENS, UNAIR, and Universitas Jember.
                 </p>
                 <div className="editorial-hero-stats">
                   <div className="hero-stat-pill">
@@ -1314,30 +1512,148 @@ export default function App() {
                         ))}
                       </div>
                     )}
-                    <span>{visibleBuddies.length} Rekan Tersedia</span>
+                    <span>{visibleBuddies.length} Buddies Available</span>
                   </div>
                   <button
                     type="button"
                     className="hero-stat-pill is-interactive"
                     onClick={() => setActiveTab('news')}
                   >
-                    <Compass size={13} /> Lihat {events.length || 'Info'} Agenda Lomba
+                    <Compass size={13} /> View {events.length || ''} Events
                   </button>
                 </div>
               </div>
               <div className="editorial-hero-media">
                 <img
                   src="/images/students-collab.jpg"
-                  alt="Mahasiswa berdiskusi dan berkolaborasi bersama di depan laptop"
+                  alt="Students collaborating together"
                   className="editorial-hero-img"
                 />
                 <div className="photo-tint-violet" aria-hidden="true" />
                 <div className="editorial-hero-vignette" />
                 <div className="media-sticker">
-                  <Sparkles size={12} /> Lintas 5 Kampus
+                  <Sparkles size={12} /> Across 5 Universities
                 </div>
               </div>
             </section>
+
+            {/* Recommended Buddies Section (Top Priority by Compatibility + Same Major) */}
+            {currentUser && recommendedBuddies.length > 0 && (
+              <section className="recommended-section" aria-label="Recommended Study Buddies">
+                <div className="recommended-head">
+                  <div>
+                    <h2 className="recommended-title">
+                      <Sparkles size={18} /> Recommended for You
+                    </h2>
+                    <p className="recommended-sub">
+                      Ranked by personality synergy &amp; same-major bonus (+15 pts even across campuses).
+                    </p>
+                  </div>
+                </div>
+                <div className="cards-grid">
+                  {recommendedBuddies.map((buddy) => {
+                    const compat = compatibilityByBuddyId.get(buddy.id);
+                    const traits = Array.isArray(buddy.personality_traits) ? buddy.personality_traits : [];
+                    return (
+                      <article key={`rec-${buddy.id}`} className="buddy-card">
+                        <div className="buddy-card-body">
+                          <div className="buddy-head">
+                            <div className="avatar-wrap">
+                              <div className="avatar-md" style={{ background: buddy.avatar_color }}>
+                                {initials(buddy.name)}
+                              </div>
+                              <span className="avatar-status-dot" title="Ready to collaborate" />
+                            </div>
+                            <div className="buddy-identity">
+                              <div className="buddy-name-row">
+                                <span className="buddy-name">{buddy.name}</span>
+                                {compat && compat.score > 0 && (
+                                  <span className="match-score-pill">
+                                    +{compat.score} pts Match
+                                  </span>
+                                )}
+                              </div>
+                              <div className="buddy-affiliation">
+                                <span className={`campus-sticker campus-${shortCollegeLabel(buddy.college)}`}>
+                                  {shortCollegeLabel(buddy.college)}
+                                </span>
+                                <span className="buddy-major-text">{buddy.major}</span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="buddy-peek-btn"
+                              onClick={() => setPreviewBuddy(buddy)}
+                              aria-label={`Preview ${buddy.name}'s profile`}
+                            >
+                              <Eye size={12} /> Preview
+                            </button>
+                          </div>
+
+                          {compat && compat.reasons.length > 0 && (
+                            <div className="match-reasons-row">
+                              {compat.reasons.map((reason) => (
+                                <span key={reason} className="match-reason-pill">
+                                  {reason}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {traits.length > 0 && (
+                            <div className="trait-pill-list">
+                              {traits.map((t) => (
+                                <span key={t} className="trait-pill">
+                                  {getTraitLabel(t)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="buddy-card-foot">
+                          {buddy.friend_status === 'none' && (
+                            <div className="foot-row">
+                              <button
+                                className="btn-primary"
+                                onClick={() => handleSendRequest(buddy.id)}
+                              >
+                                <UserPlus size={13} /> Add Buddy
+                              </button>
+                              <span className="contact-locked">
+                                <Lock size={11} /> Private contact
+                              </span>
+                            </div>
+                          )}
+                          {buddy.friend_status === 'pending_sent' && (
+                            <div className="foot-row">
+                              <span className="status-tag pending">Pending Approval</span>
+                            </div>
+                          )}
+                          {buddy.friend_status === 'pending_received' && buddy.friend_request_id && (
+                            <div className="foot-row">
+                              <button
+                                className="btn-primary"
+                                onClick={() => handleRespondRequest(buddy.friend_request_id!, 'accepted')}
+                              >
+                                <Check size={13} /> Accept Request
+                              </button>
+                            </div>
+                          )}
+                          {buddy.friend_status === 'accepted' && (
+                            <div className="foot-row">
+                              <span className="status-tag" style={{ background: 'var(--teal)', color: '#fff' }}>
+                                <Unlock size={11} /> Connected
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Unified Search + 1-Click Campus Chips + Major Filter */}
             <div className="filter-panel">
@@ -1345,7 +1661,7 @@ export default function App() {
                 <Search size={16} style={{ color: 'var(--ink-muted)' }} />
                 <input
                   type="text"
-                  placeholder="Cari nama, keahlian (React, Python, Figma), atau gaya belajar..."
+                  placeholder="Search name, skills (React, Python, Figma), or study style..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -1353,7 +1669,7 @@ export default function App() {
                   <button
                     type="button"
                     className="clear-search-btn"
-                    aria-label="Hapus pencarian"
+                    aria-label="Clear search"
                     onClick={() => setSearchQuery('')}
                   >
                     <X size={14} />
@@ -1362,7 +1678,7 @@ export default function App() {
               </div>
 
               {/* 1-Click Campus Quick Filter Chips */}
-              <div className="campus-chips-row" role="group" aria-label="Filter cepat kampus">
+              <div className="campus-chips-row" role="group" aria-label="Quick campus filter">
                 <button
                   type="button"
                   className={`campus-filter-chip ${filterCollege === '' ? 'active' : ''}`}
@@ -1371,7 +1687,7 @@ export default function App() {
                     setFilterMajor('');
                   }}
                 >
-                  Semua Kampus
+                  All Universities
                 </button>
                 {colleges.map((c) => (
                   <button
@@ -1404,11 +1720,11 @@ export default function App() {
               <div className="filter-row-below">
                 <div className="select-wrap">
                   <label className="select-caption" htmlFor="filter-college">
-                    Kampus
+                    University
                   </label>
                   <select
                     id="filter-college"
-                    aria-label="Filter by College"
+                    aria-label="Filter by University"
                     className="select-field"
                     value={filterCollege}
                     onChange={(e) => {
@@ -1416,7 +1732,7 @@ export default function App() {
                       setFilterMajor('');
                     }}
                   >
-                    <option value="">Semua 5 Kampus</option>
+                    <option value="">All 5 Universities</option>
                     {colleges.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -1427,7 +1743,7 @@ export default function App() {
 
                 <div className="select-wrap">
                   <label className="select-caption" htmlFor="filter-major">
-                    Jurusan
+                    Major
                   </label>
                   <select
                     id="filter-major"
@@ -1438,7 +1754,7 @@ export default function App() {
                     onChange={(e) => setFilterMajor(e.target.value)}
                   >
                     <option value="">
-                      {filterCollege ? 'Semua Jurusan' : 'Pilih kampus dahulu'}
+                      {filterCollege ? 'All Majors' : 'Select university first'}
                     </option>
                     {availableFilterMajors.map((m) => (
                       <option key={m} value={m}>
@@ -1455,17 +1771,19 @@ export default function App() {
                 <div className="empty-icon-frame">
                   <Users size={20} strokeWidth={1.75} />
                 </div>
-                <p className="empty-title">Belum ada profil yang sesuai</p>
+                <p className="empty-title">No matching profiles found</p>
                 <p className="empty-sub">
-                  Sesuaikan filter kampus, jurusan, atau kata kunci di atas.
+                  Adjust the university, major, or keyword filters above.
                 </p>
               </div>
             ) : (
               <div className="cards-grid">
-                {visibleBuddies.map((buddy, idx) => {
+                {sortedVisibleBuddies.map((buddy, idx) => {
                   const isEmptyDesc =
                     buddy.description === 'this user doesnt have any description yet';
                   const parsedBio = parseBuddyDescription(buddy.description);
+                  const compat = compatibilityByBuddyId.get(buddy.id);
+                  const traits = Array.isArray(buddy.personality_traits) ? buddy.personality_traits : [];
 
   return (
                     <article
@@ -1482,15 +1800,18 @@ export default function App() {
                             >
                               {initials(buddy.name)}
                             </div>
-                            <span className="avatar-status-dot" title="Siap berkolaborasi" />
+                            <span className="avatar-status-dot" title="Ready to collaborate" />
                           </div>
                           <div className="buddy-identity">
                             <div className="buddy-name-row">
                               <span className="buddy-name">{buddy.name}</span>
                               {buddy.is_gmail_verified && (
-                                <span className="verified-chip" title="Terverifikasi Gmail">
+                                <span className="verified-chip" title="Gmail Verified">
                                   <BadgeCheck size={12} /> Gmail
                                 </span>
+                              )}
+                              {compat && compat.score > 0 && (
+                                <span className="match-score-pill">+{compat.score} pts</span>
                               )}
                             </div>
                             <div className="buddy-affiliation">
@@ -1504,9 +1825,9 @@ export default function App() {
                             type="button"
                             className="buddy-peek-btn"
                             onClick={() => setPreviewBuddy(buddy)}
-                            aria-label={`Intip profil ${buddy.name}`}
+                            aria-label={`Preview ${buddy.name}'s profile`}
                           >
-                            <Eye size={12} /> Intip
+                            <Eye size={12} /> Preview
                           </button>
                         </div>
 
@@ -1516,7 +1837,7 @@ export default function App() {
                           <div className="buddy-bio-structured">
                             {parsedBio.mastered.length > 0 && (
                               <div className="bio-skill-group">
-                                <span className="bio-micro-label">Kuasai</span>
+                                <span className="bio-micro-label">Mastered</span>
                                 <div className="skill-pill-list">
                                   {parsedBio.mastered.slice(0, 4).map((skill) => (
                                     <span key={skill} className="skill-pill is-strength">
@@ -1533,7 +1854,7 @@ export default function App() {
                             )}
                             {parsedBio.learning && (
                               <div className="bio-goal-row">
-                                <span className="bio-micro-label is-goal">Ingin belajar</span>
+                                <span className="bio-micro-label is-goal">Wants to Learn</span>
                                 <span className="bio-goal-text">{parsedBio.learning}</span>
                               </div>
                             )}
@@ -1543,6 +1864,27 @@ export default function App() {
                           </div>
                         ) : (
                           <p className="buddy-desc">{buddy.description}</p>
+                        )}
+
+                        {traits.length > 0 && (
+                          <div className="trait-pill-list">
+                            {traits.map((t) => (
+                              <span key={t} className="trait-pill">
+                                {getTraitLabel(t)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {compat && (compat.reasons.length > 0 || compat.warnings.length > 0) && (
+                          <div className="match-reasons-row">
+                            {compat.reasons.map((r) => (
+                              <span key={r} className="match-reason-pill">{r}</span>
+                            ))}
+                            {compat.warnings.map((w) => (
+                              <span key={w} className="match-reason-pill is-warn">{w}</span>
+                            ))}
+                          </div>
                         )}
                       </div>
 
@@ -1557,16 +1899,16 @@ export default function App() {
                               <UserPlus size={13} /> Add Buddy
                             </button>
                             <span className="contact-locked">
-                              <Lock size={11} /> Kontak privat
+                              <Lock size={11} /> Private contact
                             </span>
                           </div>
                         )}
 
                         {buddy.friend_status === 'pending_sent' && (
                           <div className="foot-row">
-                            <span className="status-tag pending">Menunggu Persetujuan</span>
+                            <span className="status-tag pending">Pending Approval</span>
                             <span className="contact-locked">
-                              <Lock size={11} /> Kontak privat
+                              <Lock size={11} /> Private contact
                             </span>
                           </div>
                         )}
@@ -1580,7 +1922,7 @@ export default function App() {
                                   handleRespondRequest(buddy.friend_request_id!, 'accepted')
                                 }
                               >
-                                <Check size={13} /> Terima Permintaan
+                                <Check size={13} /> Accept Request
                               </button>
                             </div>
                           )}
@@ -1588,7 +1930,7 @@ export default function App() {
                         {buddy.friend_status === 'accepted' && (
                           <div className="contact-box">
                             <div className="contact-box-head">
-                              <Unlock size={12} /> Terhubung · Kontak Terbuka
+                              <Unlock size={12} /> Connected · Contacts Unlocked
                             </div>
                             {buddy.whatsapp && (
                               <div className="contact-line">
@@ -1599,9 +1941,9 @@ export default function App() {
                                     type="button"
                                     className="copy-mini-btn"
                                     onClick={() => handleCopyText('WhatsApp', buddy.whatsapp!)}
-                                    aria-label={`Salin WhatsApp ${buddy.name}`}
+                                    aria-label={`Copy WhatsApp ${buddy.name}`}
                                   >
-                                    <Copy size={11} /> Salin
+                                    <Copy size={11} /> Copy
                                   </button>
                                 </span>
                               </div>
@@ -1615,9 +1957,9 @@ export default function App() {
                                     type="button"
                                     className="copy-mini-btn"
                                     onClick={() => handleCopyText('Instagram', buddy.instagram!)}
-                                    aria-label={`Salin Instagram ${buddy.name}`}
+                                    aria-label={`Copy Instagram ${buddy.name}`}
                                   >
-                                    <Copy size={11} /> Salin
+                                    <Copy size={11} /> Copy
                                   </button>
                                 </span>
                               </div>
@@ -1700,14 +2042,14 @@ export default function App() {
                       <Sparkles size={12} />
                       <span>
                         {spotlightEvents.length > 0
-                          ? `Sorotan ${(spotlightIndex % spotlightEvents.length) + 1}/${spotlightEvents.length}`
-                          : 'Kurasi Otomatis'}
+                          ? `Spotlight ${(spotlightIndex % spotlightEvents.length) + 1}/${spotlightEvents.length}`
+                          : 'Auto-Curated'}
                       </span>
                     </div>
                     <div className="spotlight-caption">
                       <span className="spotlight-caption-title">{activeSpotlight.title}</span>
                       <span className="spotlight-caption-cta">
-                        Buka Website <ExternalLink size={11} />
+                        Open Website <ExternalLink size={11} />
                       </span>
                     </div>
                   </a>
@@ -1721,7 +2063,7 @@ export default function App() {
                     <div className="photo-tint-indigo" aria-hidden="true" />
                     <div className="editorial-hero-vignette" />
                     <div className="media-sticker">
-                      <Sparkles size={12} /> Kurasi Otomatis
+                      <Sparkles size={12} /> Auto-Curated
                     </div>
                   </>
                 )}
@@ -1732,7 +2074,7 @@ export default function App() {
                       type="button"
                       className="spotlight-nav-btn prev"
                       onClick={goPrev}
-                      aria-label="Event sebelumnya"
+                      aria-label="Previous event"
                     >
                       <ChevronLeft size={16} />
                     </button>
@@ -1740,18 +2082,18 @@ export default function App() {
                       type="button"
                       className="spotlight-nav-btn next"
                       onClick={goNext}
-                      aria-label="Event berikutnya"
+                      aria-label="Next event"
                     >
                       <ChevronRight size={16} />
                     </button>
-                    <div className="spotlight-dots" role="tablist" aria-label="Pilih sorotan event">
+                    <div className="spotlight-dots" role="tablist" aria-label="Select spotlight event">
                       {spotlightEvents.map((ev, idx) => (
                         <button
                           key={ev.id}
                           type="button"
                           role="tab"
                           aria-selected={idx === spotlightIndex % spotlightEvents.length}
-                          aria-label={`Sorotan ${idx + 1}: ${ev.title}`}
+                          aria-label={`Spotlight ${idx + 1}: ${ev.title}`}
                           className={`spotlight-dot ${idx === spotlightIndex % spotlightEvents.length ? 'active' : ''}`}
                           onClick={(e) => {
                             e.preventDefault();
@@ -1766,14 +2108,14 @@ export default function App() {
               </div>
 
               <div className="lomba-spotlight-body">
-                <div className="eyebrow">Kurasi Agenda</div>
+                <div className="eyebrow">Curated Events</div>
                 <h1 className="editorial-hero-title">
-                  Lomba, <span className="serif-italic">Hackathon</span> &amp; Beasiswa
+                  Competitions, <span className="serif-italic">Hackathons</span> &amp; Scholarships
                 </h1>
                 <p className="editorial-hero-sub">
                   {activeSpotlight
-                    ? `Sorotan: ${activeSpotlight.title} (${activeSpotlight.registration_date}).`
-                    : 'Pembaruan otomatis kompetisi nasional Indonesia, hackathon, dan program beasiswa.'}
+                    ? `Spotlight: ${activeSpotlight.title} (${activeSpotlight.registration_date}).`
+                    : 'Auto-updated Indonesian competitions, hackathons, and scholarship programs.'}
                 </p>
                 <div className="lomba-spotlight-actions">
                   <button
@@ -1782,7 +2124,7 @@ export default function App() {
                     disabled={scraping}
                   >
                     <RefreshCw size={13} className={scraping ? 'spin' : ''} />
-                    {scraping ? 'Memperbarui...' : 'Perbarui Data'}
+                    {scraping ? 'Refreshing...' : 'Refresh Data'}
                   </button>
                   {activeSpotlight && (
                     <a
@@ -1792,7 +2134,7 @@ export default function App() {
                       className="btn-primary"
                       style={{ textDecoration: 'none' }}
                     >
-                      <span>Buka Sorotan</span>
+                      <span>Open Spotlight</span>
                       <ExternalLink size={13} />
                     </a>
                   )}
@@ -1803,13 +2145,13 @@ export default function App() {
             {scrapeInfo && <div className="info-banner">{scrapeInfo}</div>}
 
             <div className="news-toolbar">
-              <div className="segmented-tabs" role="tablist" aria-label="Filter Kategori">
+              <div className="segmented-tabs" role="tablist" aria-label="Category Filter">
                 {[
-                  { value: 'All', label: 'Semua' },
-                  { value: 'Competition', label: 'Lomba' },
+                  { value: 'All', label: 'All' },
+                  { value: 'Competition', label: 'Competition' },
                   { value: 'Hackathon', label: 'Hackathon' },
                   { value: 'Bootcamp', label: 'Bootcamp' },
-                  { value: 'Scholarship', label: 'Beasiswa' },
+                  { value: 'Scholarship', label: 'Scholarship' },
                 ].map((cat) => (
                   <button
                     key={cat.value}
@@ -1823,12 +2165,12 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="scope-switch" role="group" aria-label="Filter Lingkup">
+              <div className="scope-switch" role="group" aria-label="Scope Filter">
                 {(
                   [
-                    { value: 'All', label: 'Semua Lingkup' },
-                    { value: 'National', label: 'Nasional' },
-                    { value: 'International', label: 'Internasional' },
+                    { value: 'All', label: 'All Scopes' },
+                    { value: 'National', label: 'National' },
+                    { value: 'International', label: 'International' },
                   ] as const
                 ).map((sc) => (
                   <button
@@ -1847,8 +2189,8 @@ export default function App() {
                 <div className="empty-icon-frame">
                   <BookOpen size={20} strokeWidth={1.75} />
                 </div>
-                <p className="empty-title">Belum ada agenda pada kategori ini</p>
-                <p className="empty-sub">Coba ubah kategori atau pilih lingkup lain.</p>
+                <p className="empty-title">No events in this category</p>
+                <p className="empty-sub">Try changing the category or scope filter.</p>
               </div>
             ) : (
               <div className="cards-grid events-grid">
@@ -1869,15 +2211,11 @@ export default function App() {
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div className="event-meta-top">
                             <span className={`event-cat cat-${ev.category}`}>
-                              {ev.category === 'Competition' ? 'Lomba' : ev.category}
+                              {ev.category}
                             </span>
                             <span className="dot-sep">·</span>
                             <span className="event-scope-text">
-                              {ev.scope === 'National'
-                                ? 'Nasional'
-                                : ev.scope === 'International'
-                                  ? 'Internasional'
-                                  : ev.scope}
+                              {ev.scope}
                             </span>
                           </div>
                           <div className="event-title">{ev.title}</div>
@@ -1892,19 +2230,19 @@ export default function App() {
                         <div className="event-drawer">
                           <dl className="event-dl">
                             <div className="event-dl-row">
-                              <dt>Pendaftaran</dt>
+                              <dt>Registration</dt>
                               <dd>{ev.registration_date}</dd>
                             </div>
                             <div className="event-dl-row">
-                              <dt>Biaya</dt>
-                              <dd>{ev.is_free ? 'Gratis' : ev.price}</dd>
+                              <dt>Fee</dt>
+                              <dd>{ev.is_free ? 'Free' : ev.price}</dd>
                             </div>
                             <div className="event-dl-row">
-                              <dt>Pelaksanaan</dt>
+                              <dt>Format</dt>
                               <dd>
                                 {ev.mode === 'Online'
-                                  ? 'Daring (Online)'
-                                  : `Luring — ${ev.location_detail}`}
+                                  ? 'Online'
+                                  : `In-Person — ${ev.location_detail}`}
                               </dd>
                             </div>
                           </dl>
@@ -1915,7 +2253,7 @@ export default function App() {
                             rel="noopener noreferrer"
                             className="event-source-link"
                           >
-                            <span>Buka Portal Resmi</span>
+                            <span>Open Official Portal</span>
                             <ExternalLink size={13} />
                           </a>
                         </div>
@@ -1934,10 +2272,10 @@ export default function App() {
           <>
             <div className="page-header">
               <div>
-                <div className="eyebrow">Koneksi</div>
-                <h1 className="page-title">Permintaan Pertemanan</h1>
+                <div className="eyebrow">Connections</div>
+                <h1 className="page-title">Friend Requests</h1>
                 <p className="page-subtitle">
-                  Setujui permintaan untuk membuka detail kontak WhatsApp dan Instagram.
+                  Accept requests to unlock WhatsApp and Instagram contact details.
                 </p>
               </div>
             </div>
@@ -1947,9 +2285,9 @@ export default function App() {
                 <div className="empty-icon-frame">
                   <Bell size={20} strokeWidth={1.75} />
                 </div>
-                <p className="empty-title">Belum ada permintaan pertemanan</p>
+                <p className="empty-title">No friend requests yet</p>
                 <p className="empty-sub">
-                  Kirim permintaan dari tab Buddies, atau beralih akun di menu pojok kanan atas.
+                  Send requests from the Buddies tab, or switch accounts in the top-right menu.
                 </p>
               </div>
             ) : (
@@ -1961,7 +2299,7 @@ export default function App() {
                         <div
                           className="avatar-md"
                           style={{
-                            background: req.other_profile?.avatar_color ?? '#6b3a7d',
+                            background: req.other_profile?.avatar_color ?? '#6B3BD8',
                           }}
                         >
                           {req.other_profile ? initials(req.other_profile.name) : '?'}
@@ -1969,14 +2307,14 @@ export default function App() {
                         <div className="buddy-identity">
                           <div className="buddy-name-row">
                             <span className="buddy-name">
-                              {req.other_profile?.name ?? 'Mahasiswa'}
+                              {req.other_profile?.name ?? 'Student'}
                             </span>
                             <span
                               className={`dir-badge ${
                                 req.direction === 'incoming' ? 'in' : 'out'
                               }`}
                             >
-                              {req.direction === 'incoming' ? 'Masuk' : 'Terkirim'}
+                              {req.direction === 'incoming' ? 'Incoming' : 'Sent'}
                             </span>
                           </div>
                           <div className="buddy-affiliation">
@@ -1997,25 +2335,25 @@ export default function App() {
                             className="btn-primary"
                             onClick={() => handleRespondRequest(req.id, 'accepted')}
                           >
-                            <Check size={13} /> Terima
+                            <Check size={13} /> Accept
                           </button>
                           <button
                             className="btn-soft"
                             onClick={() => handleRespondRequest(req.id, 'declined')}
                           >
-                            <X size={13} /> Tolak
+                            <X size={13} /> Decline
                           </button>
                         </div>
                       )}
 
                       {req.status === 'pending' && req.direction === 'outgoing' && (
-                        <span className="status-tag pending">Menunggu persetujuan</span>
+                        <span className="status-tag pending">Awaiting approval</span>
                       )}
 
                       {req.status === 'accepted' && req.other_profile && (
                         <div className="contact-box">
                           <div className="contact-box-head">
-                            <Unlock size={12} /> Berteman · Kontak Terbuka
+                            <Unlock size={12} /> Friends · Contacts Unlocked
                           </div>
                           {req.other_profile.whatsapp && (
                             <div className="contact-line">
@@ -2037,7 +2375,7 @@ export default function App() {
                       )}
 
                       {req.status === 'declined' && (
-                        <span className="status-tag declined">Ditolak</span>
+                        <span className="status-tag declined">Declined</span>
                       )}
                     </div>
                   </div>
@@ -2051,11 +2389,6 @@ export default function App() {
         {activeTab === 'profile' && currentUser && (
           <div className="profile-sheet">
             <div className="profile-cover-banner">
-              <img
-                src="/images/botanical-real.jpg"
-                alt="Sampul profil Midnight Botanical"
-                className="profile-cover-img"
-              />
               <div className="profile-cover-scrim" />
               <span className={`campus-sticker campus-${shortCollegeLabel(currentUser.college)} profile-cover-badge`}>
                 {currentUser.college}
@@ -2073,7 +2406,7 @@ export default function App() {
                   <h2 className="profile-name">{currentUser.name}</h2>
                   {currentUser.is_gmail_verified && (
                     <span className="verified-chip">
-                      <BadgeCheck size={12} /> Gmail Terhubung
+                      <BadgeCheck size={12} /> Gmail Connected
                     </span>
                   )}
                 </div>
@@ -2090,13 +2423,13 @@ export default function App() {
                 )}
               </div>
               <button className="btn-ink" onClick={openEditModal}>
-                <Edit3 size={13} /> Edit Profil
+                <Edit3 size={13} /> Edit Profile
               </button>
             </div>
 
             <div className="profile-grid">
               <section className="profile-block">
-                <h3 className="block-title">Tentang &amp; Gaya Belajar</h3>
+                <h3 className="block-title">About &amp; Study Style</h3>
                 <p
                   className={`block-text ${
                     currentUser.description === 'this user doesnt have any description yet'
@@ -2106,15 +2439,25 @@ export default function App() {
                 >
                   {currentUser.description}
                 </p>
+                {Array.isArray(currentUser.personality_traits) &&
+                  currentUser.personality_traits.length > 0 && (
+                    <div className="trait-pill-list" style={{ marginTop: 12 }}>
+                      {currentUser.personality_traits.map((t) => (
+                        <span key={t} className="trait-pill">
+                          {getTraitLabel(t)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
               </section>
 
               <section className="profile-block">
                 <h3 className="block-title">
                   <Lock size={12} style={{ marginRight: 5, verticalAlign: '-1px' }} />
-                  Kontak Pribadi
+                  Private Contacts
                 </h3>
                 <p className="block-note">
-                  Hanya dibuka kepada teman yang permintaannya sudah kamu terima.
+                  Only visible to friends whose requests you have accepted.
                 </p>
                 <div className="contact-lines">
                   <div className="contact-line">
@@ -2136,12 +2479,12 @@ export default function App() {
             <section className="profile-account-bar">
               <div>
                 <div className="block-title" style={{ marginBottom: 2 }}>
-                  Akun Gmail &amp; Supabase
+                  Gmail &amp; Supabase Account
                 </div>
                 <p className="block-note" style={{ marginBottom: 0 }}>
                   {currentUser.email
-                    ? `Profil ini terhubung dengan ${currentUser.email}.`
-                    : 'Hubungkan akun Gmail lewat Supabase atau edit profil untuk menambahkan Gmail.'}
+                    ? `This profile is linked to ${currentUser.email}.`
+                    : 'Connect Gmail via Supabase or edit your profile to add Gmail.'}
                 </p>
               </div>
               <div className="profile-bar-actions">
@@ -2153,7 +2496,7 @@ export default function App() {
                     setShowAuthModal(true);
                   }}
                 >
-                  <GoogleMark /> Masuk / Hubungkan Gmail
+                  <GoogleMark /> Sign In / Link Gmail
                 </button>
                 <button
                   className="btn-soft"
@@ -2163,7 +2506,7 @@ export default function App() {
                     setShowBiodataModal(true);
                   }}
                 >
-                  <Plus size={13} /> Buat Akun Lain
+                  <Plus size={13} /> Create Another Account
                 </button>
                 <button
                   className="btn-danger"
@@ -2172,7 +2515,7 @@ export default function App() {
                     setShowDeleteModal(true);
                   }}
                 >
-                  <Trash2 size={13} /> Hapus Akun
+                  <Trash2 size={13} /> Delete Account
                 </button>
               </div>
             </section>
@@ -2184,16 +2527,16 @@ export default function App() {
             <div className="empty-icon-frame">
               <User size={20} strokeWidth={1.75} />
             </div>
-            <p className="empty-title">Belum ada akun aktif</p>
+            <p className="empty-title">No active account</p>
             <p className="empty-sub">
-              Masuk dengan Gmail atau buat profil mahasiswa untuk mengelola biodata.
+              Sign in with Gmail or create a student profile to manage your bio.
             </p>
             <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 16 }}>
               <button className="btn-google" onClick={() => setShowAuthModal(true)}>
-                <GoogleMark /> Masuk dengan Gmail
+                <GoogleMark /> Sign in with Gmail
               </button>
               <button className="btn-primary" onClick={() => setShowBiodataModal(true)}>
-                <Plus size={13} /> Buat Akun
+                <Plus size={13} /> Create Account
               </button>
             </div>
           </div>
@@ -2207,8 +2550,8 @@ export default function App() {
           <button
             type="button"
             className="scroll-top-fab"
-            aria-label="Kembali ke atas"
-            title="Kembali ke atas"
+            aria-label="Back to top"
+            title="Back to top"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           >
             <ArrowUp size={16} />
@@ -2216,7 +2559,7 @@ export default function App() {
         )}
 
         {showSparkPopover && (
-          <div className="spark-popover" role="dialog" aria-label="Tips Kolaborasi">
+          <div className="spark-popover" role="dialog" aria-label="Collaboration Tips">
             <div className="spark-popover-head">
               <span className="spark-popover-badge">
                 <Sparkles size={12} /> Study Spark
@@ -2224,7 +2567,7 @@ export default function App() {
               <button
                 type="button"
                 className="cute-toast-close"
-                aria-label="Tutup pop-up"
+                aria-label="Close pop-up"
                 onClick={() => setShowSparkPopover(false)}
               >
                 <X size={14} />
@@ -2239,7 +2582,7 @@ export default function App() {
                   setTipIndex((i) => (i + 1) % SPARK_TIPS.length);
                 }}
               >
-                <RefreshCw size={11} /> Tips Lain
+                <RefreshCw size={11} /> More Tips
               </button>
               <button
                 type="button"
@@ -2248,10 +2591,10 @@ export default function App() {
                   setActiveTab('news');
                   setEventCategory('Hackathon');
                   setShowSparkPopover(false);
-                  pushToast('Filter Hackathon Aktif', 'Menampilkan agenda hackathon terbaru.', 'cool');
+                  pushToast('Hackathon Filter Active', 'Showing latest hackathon events.', 'cool');
                 }}
               >
-                <Compass size={11} /> Cek Hackathon
+                <Compass size={11} /> Browse Hackathons
               </button>
               <button
                 type="button"
@@ -2261,7 +2604,7 @@ export default function App() {
                   setShowSparkPopover(false);
                 }}
               >
-                <Users size={11} /> Cari Buddy
+                <Users size={11} /> Find Buddy
               </button>
             </div>
           </div>
@@ -2294,7 +2637,7 @@ export default function App() {
             onClick={() => setActiveTab('news')}
           >
             <Compass size={18} strokeWidth={activeTab === 'news' ? 2.1 : 1.75} />
-            <span>Lomba</span>
+            <span>Events</span>
           </button>
 
           <button
@@ -2313,7 +2656,7 @@ export default function App() {
             onClick={() => setActiveTab('profile')}
           >
             <User size={18} strokeWidth={activeTab === 'profile' ? 2.1 : 1.75} />
-            <span>Profil</span>
+            <span>Profile</span>
           </button>
         </div>
       </nav>
@@ -2324,13 +2667,13 @@ export default function App() {
           <div className="modal-card">
             <div className="modal-header">
               <div>
-                <h2 className="modal-title">Masuk ke Ruang Antara</h2>
-                <p className="modal-sub">Gunakan Gmail &amp; password akun mahasiswamu</p>
+                <h2 className="modal-title">Sign In to Ruangantara</h2>
+                <p className="modal-sub">Use your student Gmail &amp; password</p>
               </div>
               <button
                 onClick={() => setShowAuthModal(false)}
                 className="modal-close"
-                aria-label="Tutup"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
@@ -2338,7 +2681,7 @@ export default function App() {
 
             <div className="auth-mode-tabs">
               <button type="button" className="auth-mode-tab active">
-                Log In (Masuk)
+                Log In
               </button>
               <button
                 type="button"
@@ -2352,7 +2695,7 @@ export default function App() {
                   setShowBiodataModal(true);
                 }}
               >
-                Sign Up (Daftar)
+                Sign Up
               </button>
             </div>
 
@@ -2361,15 +2704,21 @@ export default function App() {
 
             <form onSubmit={handlePasswordLogin}>
               <div className="form-group">
-                <label className="form-label" htmlFor="login-gmail">
-                  Email Gmail
-                </label>
+                <div className="label-row">
+                  <label className="form-label" htmlFor="login-gmail">
+                    Email Gmail
+                  </label>
+                  <span className={charCounterClass(loginEmail.length, FIELD_LIMITS.email)}>
+                    {loginEmail.length}/{FIELD_LIMITS.email}
+                  </span>
+                </div>
                 <input
                   id="login-gmail"
                   type="email"
                   className="form-control"
                   required
-                  placeholder="nama.kamu@gmail.com"
+                  maxLength={FIELD_LIMITS.email}
+                  placeholder="you@gmail.com"
                   value={loginEmail}
                   disabled={authLoading}
                   onChange={(e) => setLoginEmail(e.target.value)}
@@ -2377,15 +2726,22 @@ export default function App() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="login-password">
-                  Password
-                </label>
+                <div className="label-row">
+                  <label className="form-label" htmlFor="login-password">
+                    Password
+                  </label>
+                  <span className={charCounterClass(loginPassword.length, FIELD_LIMITS.passwordMax)}>
+                    {loginPassword.length}/{FIELD_LIMITS.passwordMax}
+                  </span>
+                </div>
                 <input
                   id="login-password"
                   type="password"
                   className="form-control"
                   required
-                  placeholder="Masukkan password akunmu"
+                  minLength={FIELD_LIMITS.passwordMin}
+                  maxLength={FIELD_LIMITS.passwordMax}
+                  placeholder={`Enter your password (${FIELD_LIMITS.passwordMin}–${FIELD_LIMITS.passwordMax} chars)`}
                   value={loginPassword}
                   disabled={authLoading}
                   onChange={(e) => setLoginPassword(e.target.value)}
@@ -2398,14 +2754,14 @@ export default function App() {
                 style={{ width: '100%', padding: '10px 16px' }}
                 disabled={authLoading || !loginEmail.trim() || !loginPassword}
               >
-                <span>{authLoading ? 'Memverifikasi...' : 'Log In dengan Gmail'}</span>
+                <span>{authLoading ? 'Verifying...' : 'Log In with Gmail'}</span>
               </button>
             </form>
 
             {isSupabaseAuthEnabled && (
               <>
                 <div className="or-divider">
-                  <span>atau masuk dengan Google</span>
+                  <span>or sign in with Google</span>
                 </div>
 
                 <button
@@ -2415,13 +2771,13 @@ export default function App() {
                   onClick={handleGoogleLogin}
                 >
                   <GoogleMark />
-                  <span>Lanjutkan dengan Akun Google (Gmail)</span>
+                  <span>Continue with Google (Gmail)</span>
                 </button>
               </>
             )}
 
             <div className="modal-alt-foot">
-              <span>Belum punya akun mahasiswa?</span>
+              <span>Don&apos;t have an account?</span>
               <button
                 type="button"
                 className="text-link-btn"
@@ -2434,7 +2790,7 @@ export default function App() {
                   setShowBiodataModal(true);
                 }}
               >
-                Daftar Sekarang
+                Sign Up Now
               </button>
             </div>
           </div>
@@ -2448,18 +2804,18 @@ export default function App() {
             <div className="modal-header">
               <div>
                 <h2 className="modal-title">
-                  {authUser ? 'Lengkapi Profil Kampus' : 'Buat Akun Ruang Antara'}
+                  {authUser ? 'Complete Campus Profile' : 'Create Ruangantara Account'}
                 </h2>
                 <p className="modal-sub">
                   {authUser
-                    ? `Terhubung sebagai ${authUser.email}`
-                    : 'Lengkapi data kampus dan kontak pribadimu'}
+                    ? `Connected as ${authUser.email}`
+                    : 'Fill in your campus and private contact details'}
                 </p>
               </div>
               <button
                 onClick={() => setShowBiodataModal(false)}
                 className="modal-close"
-                aria-label="Tutup"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
@@ -2469,33 +2825,45 @@ export default function App() {
 
             <form onSubmit={handleCreateBiodata}>
               <div className="form-group">
-                <label className="form-label" htmlFor="biodata-name">
-                  Nama Lengkap
-                </label>
+                <div className="label-row">
+                  <label className="form-label" htmlFor="biodata-name">
+                    Full Name
+                  </label>
+                  <span className={charCounterClass(formName.length, FIELD_LIMITS.name)}>
+                    {formName.length}/{FIELD_LIMITS.name}
+                  </span>
+                </div>
                 <input
                   id="biodata-name"
                   className="form-control"
                   type="text"
                   required
-                  placeholder="cth. Sarah Wijaya"
+                  maxLength={FIELD_LIMITS.name}
+                  placeholder="e.g. Sarah Wijaya"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                 />
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="biodata-email">
-                  Email Gmail <span className="form-optional">(Wajib · 1 Gmail = 1 Akun)</span>
-                </label>
+                <div className="label-row">
+                  <label className="form-label" htmlFor="biodata-email">
+                    Email Gmail <span className="form-optional">(Required · 1 Gmail = 1 Account)</span>
+                  </label>
+                  <span className={charCounterClass((authUser?.email || formEmail).length, FIELD_LIMITS.email)}>
+                    {(authUser?.email || formEmail).length}/{FIELD_LIMITS.email}
+                  </span>
+                </div>
                 <p className="form-hint">
-                  Seluruh data mahasiswa (profil, koneksi, kontak) terkait pada satu alamat Gmail ini.
+                  All student data (profile, connections, contacts) is linked to this Gmail address.
                 </p>
                 <input
                   id="biodata-email"
                   className="form-control"
                   type="email"
                   required
-                  placeholder="nama@gmail.com"
+                  maxLength={FIELD_LIMITS.email}
+                  placeholder="name@gmail.com"
                   disabled={Boolean(authUser?.email)}
                   value={authUser?.email || formEmail}
                   onChange={(e) => setFormEmail(e.target.value)}
@@ -2504,16 +2872,22 @@ export default function App() {
 
               {!authToken && (
                 <div className="form-group">
-                  <label className="form-label" htmlFor="biodata-password">
-                    Password <span className="form-optional">(Min. 6 karakter)</span>
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="biodata-password">
+                      Password <span className="form-optional">({FIELD_LIMITS.passwordMin}–{FIELD_LIMITS.passwordMax} chars)</span>
+                    </label>
+                    <span className={charCounterClass(formPassword.length, FIELD_LIMITS.passwordMax)}>
+                      {formPassword.length}/{FIELD_LIMITS.passwordMax}
+                    </span>
+                  </div>
                   <input
                     id="biodata-password"
                     className="form-control"
                     type="password"
                     required
-                    minLength={6}
-                    placeholder="Buat password untuk login dengan Gmail"
+                    minLength={FIELD_LIMITS.passwordMin}
+                    maxLength={FIELD_LIMITS.passwordMax}
+                    placeholder="Create a password for Gmail login"
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                   />
@@ -2523,7 +2897,7 @@ export default function App() {
               <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
                   <label className="form-label" htmlFor="biodata-college">
-                    Asal Kampus
+                    University
                   </label>
                   <select
                     id="biodata-college"
@@ -2535,7 +2909,7 @@ export default function App() {
                       setFormMajor('');
                     }}
                   >
-                    <option value="">— Pilih kampus —</option>
+                    <option value="">— Select university —</option>
                     {colleges.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -2546,7 +2920,7 @@ export default function App() {
 
                 <div className="form-group" style={{ flex: 1 }}>
                   <label className="form-label" htmlFor="biodata-major">
-                    Jurusan
+                    Major
                   </label>
                   <select
                     id="biodata-major"
@@ -2557,7 +2931,7 @@ export default function App() {
                     onChange={(e) => setFormMajor(e.target.value)}
                   >
                     <option value="">
-                      {formCollege ? '— Pilih jurusan —' : '— Pilih kampus dulu —'}
+                      {formCollege ? '— Select major —' : '— Select university first —'}
                     </option>
                     {availableFormMajors.map((m) => (
                       <option key={m} value={m}>
@@ -2569,18 +2943,54 @@ export default function App() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="biodata-desc">
-                  Deskripsi <span className="form-optional">(Opsional)</span>
-                </label>
+                <div className="label-row">
+                  <label className="form-label">
+                    Personality Traits <span className="form-optional">(Select 1 or more)</span>
+                  </label>
+                  <span className="char-counter">{formTraits.length} selected</span>
+                </div>
+                <div className="trait-checklist-grid" role="group" aria-label="Personality Traits">
+                  {PERSONALITY_TRAITS.map((trait) => {
+                    const checked = formTraits.includes(trait.id);
+                    return (
+                      <label
+                        key={trait.id}
+                        className={`trait-check-card ${checked ? 'is-selected' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTrait(formTraits, setFormTraits, trait.id)}
+                        />
+                        <span>
+                          <span className="trait-check-label">{trait.label}</span>
+                          <span className="trait-check-hint">{trait.hint}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <div className="label-row">
+                  <label className="form-label" htmlFor="biodata-desc">
+                    Description <span className="form-optional">(Optional)</span>
+                  </label>
+                  <span className={charCounterClass(formDesc.length, FIELD_LIMITS.bio)}>
+                    {formDesc.length}/{FIELD_LIMITS.bio}
+                  </span>
+                </div>
                 <p className="form-hint">
-                  Jika dikosongkan akan tampil sebagai{' '}
+                  If left empty, it will show as{' '}
                   <em>&quot;this user doesnt have any description yet&quot;</em>.
                 </p>
                 <textarea
                   id="biodata-desc"
                   className="form-control"
                   rows={3}
-                  placeholder="Keahlian, mata kuliah yang sedang didalami, atau gaya belajarmu..."
+                  maxLength={FIELD_LIMITS.bio}
+                  placeholder="Your skills, current courses, or study style..."
                   value={formDesc}
                   onChange={(e) => setFormDesc(e.target.value)}
                 />
@@ -2588,18 +2998,26 @@ export default function App() {
 
               <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label" htmlFor="biodata-wa">
-                    WhatsApp <span className="form-optional">(Angka saja · Privat)</span>
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="biodata-wa">
+                      WhatsApp <span className="form-optional">(Digits only · Private)</span>
+                    </label>
+                    <span className={charCounterClass(formWhatsapp.length, FIELD_LIMITS.whatsapp)}>
+                      {formWhatsapp.length}/{FIELD_LIMITS.whatsapp}
+                    </span>
+                  </div>
                   <input
                     id="biodata-wa"
                     className="form-control"
                     type="tel"
                     inputMode="numeric"
                     pattern="[0-9]*"
+                    maxLength={FIELD_LIMITS.whatsapp}
                     placeholder="089234567890"
                     value={formWhatsapp}
-                    onChange={(e) => setFormWhatsapp(sanitizeDigitsOnly(e.target.value))}
+                    onChange={(e) =>
+                      setFormWhatsapp(sanitizeDigitsOnly(e.target.value).slice(0, FIELD_LIMITS.whatsapp))
+                    }
                   />
                   {formWhatsapp && (
                     <div className="wa-preview-tag">
@@ -2608,13 +3026,19 @@ export default function App() {
                   )}
                 </div>
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label" htmlFor="biodata-ig">
-                    Instagram <span className="form-optional">(Privat)</span>
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="biodata-ig">
+                      Instagram <span className="form-optional">(Private)</span>
+                    </label>
+                    <span className={charCounterClass(formInstagram.length, FIELD_LIMITS.instagram)}>
+                      {formInstagram.length}/{FIELD_LIMITS.instagram}
+                    </span>
+                  </div>
                   <input
                     id="biodata-ig"
                     className="form-control"
                     type="text"
+                    maxLength={FIELD_LIMITS.instagram}
                     placeholder="@username"
                     value={formInstagram}
                     onChange={(e) => setFormInstagram(e.target.value)}
@@ -2622,8 +3046,8 @@ export default function App() {
                 </div>
               </div>
               <p className="form-hint" style={{ marginBottom: 16 }}>
-                <Lock size={11} style={{ verticalAlign: 'middle' }} /> WA &amp; IG hanya
-                dibuka setelah permintaan teman diterima.
+                <Lock size={11} style={{ verticalAlign: 'middle' }} /> WA &amp; IG contacts are only
+                unlocked after a friend request is accepted.
               </p>
 
               <button
@@ -2632,7 +3056,7 @@ export default function App() {
                 disabled={submitting}
                 style={{ width: '100%', padding: '11px 16px' }}
               >
-                {submitting ? 'Menyimpan...' : 'Simpan & Masuk ke Ruang Antara'}
+                {submitting ? 'Saving...' : 'Save & Enter Ruangantara'}
               </button>
             </form>
           </div>
@@ -2645,13 +3069,13 @@ export default function App() {
           <div className="modal-card">
             <div className="modal-header">
               <div>
-                <h2 className="modal-title">Edit Profil</h2>
-                <p className="modal-sub">Perbarui biodata dan detail kontak pribadimu</p>
+                <h2 className="modal-title">Edit Profile</h2>
+                <p className="modal-sub">Update your bio and private contact details</p>
               </div>
               <button
                 onClick={() => setShowEditModal(false)}
                 className="modal-close"
-                aria-label="Tutup"
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
@@ -2661,29 +3085,41 @@ export default function App() {
 
             <form onSubmit={handleEditProfile}>
               <div className="form-group">
-                <label className="form-label" htmlFor="edit-name">
-                  Nama Lengkap
-                </label>
+                <div className="label-row">
+                  <label className="form-label" htmlFor="edit-name">
+                    Full Name
+                  </label>
+                  <span className={charCounterClass(editName.length, FIELD_LIMITS.name)}>
+                    {editName.length}/{FIELD_LIMITS.name}
+                  </span>
+                </div>
                 <input
                   id="edit-name"
                   className="form-control"
                   type="text"
                   required
+                  maxLength={FIELD_LIMITS.name}
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                 />
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="edit-email">
-                  Email Gmail <span className="form-optional">(Terkait Akun)</span>
-                </label>
+                <div className="label-row">
+                  <label className="form-label" htmlFor="edit-email">
+                    Email Gmail <span className="form-optional">(Linked to Account)</span>
+                  </label>
+                  <span className={charCounterClass(editEmail.length, FIELD_LIMITS.email)}>
+                    {editEmail.length}/{FIELD_LIMITS.email}
+                  </span>
+                </div>
                 <input
                   id="edit-email"
                   className="form-control"
                   type="email"
                   required
-                  placeholder="nama@gmail.com"
+                  maxLength={FIELD_LIMITS.email}
+                  placeholder="name@gmail.com"
                   disabled={Boolean(authUser?.email && currentUser.email === authUser.email)}
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
@@ -2693,7 +3129,7 @@ export default function App() {
               <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
                   <label className="form-label" htmlFor="edit-college">
-                    Kampus
+                    University
                   </label>
                   <select
                     id="edit-college"
@@ -2717,7 +3153,7 @@ export default function App() {
 
                 <div className="form-group" style={{ flex: 1 }}>
                   <label className="form-label" htmlFor="edit-major">
-                    Jurusan
+                    Major
                   </label>
                   <select
                     id="edit-major"
@@ -2736,14 +3172,50 @@ export default function App() {
               </div>
 
               <div className="form-group">
-                <label className="form-label" htmlFor="edit-desc">
-                  Deskripsi <span className="form-optional">(Opsional)</span>
-                </label>
+                <div className="label-row">
+                  <label className="form-label">
+                    Personality Traits <span className="form-optional">(Select 1 or more)</span>
+                  </label>
+                  <span className="char-counter">{editTraits.length} selected</span>
+                </div>
+                <div className="trait-checklist-grid" role="group" aria-label="Edit Personality Traits">
+                  {PERSONALITY_TRAITS.map((trait) => {
+                    const checked = editTraits.includes(trait.id);
+                    return (
+                      <label
+                        key={trait.id}
+                        className={`trait-check-card ${checked ? 'is-selected' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTrait(editTraits, setEditTraits, trait.id)}
+                        />
+                        <span>
+                          <span className="trait-check-label">{trait.label}</span>
+                          <span className="trait-check-hint">{trait.hint}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <div className="label-row">
+                  <label className="form-label" htmlFor="edit-desc">
+                    Description <span className="form-optional">(Optional)</span>
+                  </label>
+                  <span className={charCounterClass(editDesc.length, FIELD_LIMITS.bio)}>
+                    {editDesc.length}/{FIELD_LIMITS.bio}
+                  </span>
+                </div>
                 <textarea
                   id="edit-desc"
                   className="form-control"
                   rows={3}
-                  placeholder="Keahlian, topik yang ingin dipelajari, atau gaya belajarmu..."
+                  maxLength={FIELD_LIMITS.bio}
+                  placeholder="Your skills, topics to learn, or study style..."
                   value={editDesc}
                   onChange={(e) => setEditDesc(e.target.value)}
                 />
@@ -2751,18 +3223,26 @@ export default function App() {
 
               <div className="form-row">
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label" htmlFor="edit-wa">
-                    WhatsApp <span className="form-optional">(Angka saja · Privat)</span>
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="edit-wa">
+                      WhatsApp <span className="form-optional">(Digits only · Private)</span>
+                    </label>
+                    <span className={charCounterClass(editWhatsapp.length, FIELD_LIMITS.whatsapp)}>
+                      {editWhatsapp.length}/{FIELD_LIMITS.whatsapp}
+                    </span>
+                  </div>
                   <input
                     id="edit-wa"
                     className="form-control"
                     type="tel"
                     inputMode="numeric"
                     pattern="[0-9]*"
+                    maxLength={FIELD_LIMITS.whatsapp}
                     placeholder="089234567890"
                     value={editWhatsapp}
-                    onChange={(e) => setEditWhatsapp(sanitizeDigitsOnly(e.target.value))}
+                    onChange={(e) =>
+                      setEditWhatsapp(sanitizeDigitsOnly(e.target.value).slice(0, FIELD_LIMITS.whatsapp))
+                    }
                   />
                   {editWhatsapp && (
                     <div className="wa-preview-tag">
@@ -2771,13 +3251,19 @@ export default function App() {
                   )}
                 </div>
                 <div className="form-group" style={{ flex: 1 }}>
-                  <label className="form-label" htmlFor="edit-ig">
-                    Instagram <span className="form-optional">(Privat)</span>
-                  </label>
+                  <div className="label-row">
+                    <label className="form-label" htmlFor="edit-ig">
+                      Instagram <span className="form-optional">(Private)</span>
+                    </label>
+                    <span className={charCounterClass(editInstagram.length, FIELD_LIMITS.instagram)}>
+                      {editInstagram.length}/{FIELD_LIMITS.instagram}
+                    </span>
+                  </div>
                   <input
                     id="edit-ig"
                     className="form-control"
                     type="text"
+                    maxLength={FIELD_LIMITS.instagram}
                     placeholder="@username"
                     value={editInstagram}
                     onChange={(e) => setEditInstagram(e.target.value)}
@@ -2791,14 +3277,14 @@ export default function App() {
                   className="btn-soft"
                   onClick={() => setShowEditModal(false)}
                 >
-                  Batal
+                  Cancel
                 </button>
                 <button
                   type="submit"
                   className="btn-primary"
                   disabled={editSubmitting}
                 >
-                  {editSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  {editSubmitting ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -2811,11 +3297,11 @@ export default function App() {
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <div className="modal-card" style={{ maxWidth: 400 }}>
             <h2 className="modal-title" style={{ marginBottom: 8 }}>
-              Hapus Akun?
+              Delete Account?
             </h2>
             <p style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginBottom: 16 }}>
-              Akun <strong>{currentUser.name}</strong> ({currentUser.college}) akan dihapus
-              permanen dan tidak akan muncul lagi di daftar Buddies.
+              Account <strong>{currentUser.name}</strong> ({currentUser.college}) will be permanently
+              deleted and will no longer appear in the Buddies list.
             </p>
             {deleteError && <div className="error-banner">{deleteError}</div>}
             <div className="modal-footer">
@@ -2824,7 +3310,7 @@ export default function App() {
                 disabled={deletingAccount}
                 onClick={() => setShowDeleteModal(false)}
               >
-                Batal
+                Cancel
               </button>
               <button
                 className="btn-danger-solid"
@@ -2832,7 +3318,7 @@ export default function App() {
                 onClick={handleDeleteCurrentAccount}
               >
                 <Trash2 size={13} />
-                {deletingAccount ? 'Menghapus...' : 'Ya, Hapus Akun'}
+                {deletingAccount ? 'Deleting...' : 'Yes, Delete Account'}
               </button>
             </div>
           </div>
@@ -2845,7 +3331,7 @@ export default function App() {
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={`Profil ${previewBuddy.name}`}
+          aria-label={`Profile ${previewBuddy.name}`}
           onClick={(e) => {
             if (e.target === e.currentTarget) setPreviewBuddy(null);
           }}
@@ -2874,7 +3360,7 @@ export default function App() {
               <button
                 type="button"
                 className="icon-close-btn"
-                aria-label="Tutup"
+                aria-label="Close"
                 onClick={() => setPreviewBuddy(null)}
               >
                 <X size={16} />
@@ -2882,12 +3368,12 @@ export default function App() {
             </div>
 
             <div style={{ marginTop: 12, marginBottom: 16 }}>
-              <div className="eyebrow" style={{ marginBottom: 8 }}>Bio &amp; Minat Belajar</div>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>Bio &amp; Study Interests</div>
               {(() => {
                 if (previewBuddy.description === 'this user doesnt have any description yet') {
                   return (
                     <p className="buddy-desc is-empty">
-                      Mahasiswa ini belum menuliskan deskripsi belajar.
+                      This student hasn&apos;t written a study description yet.
                     </p>
                   );
                 }
@@ -2903,7 +3389,7 @@ export default function App() {
                   <div className="buddy-bio-structured">
                     {parsed.mastered.length > 0 && (
                       <div className="bio-skill-group">
-                        <span className="bio-micro-label">Kuasai</span>
+                        <span className="bio-micro-label">Mastered</span>
                         <div className="skill-pill-list">
                           {parsed.mastered.map((skill) => (
                             <span key={skill} className="skill-pill is-strength">
@@ -2915,7 +3401,7 @@ export default function App() {
                     )}
                     {parsed.learning && (
                       <div className="bio-goal-row">
-                        <span className="bio-micro-label is-goal">Ingin belajar</span>
+                        <span className="bio-micro-label is-goal">Wants to Learn</span>
                         <span className="bio-goal-text">{parsed.learning}</span>
                       </div>
                     )}
@@ -2930,7 +3416,7 @@ export default function App() {
             {previewBuddy.friend_status === 'accepted' && (
               <div className="contact-box" style={{ marginBottom: 16 }}>
                 <div className="contact-box-head">
-                  <Unlock size={12} /> Kontak Terbuka
+                  <Unlock size={12} /> Contacts Unlocked
                 </div>
                 {previewBuddy.whatsapp && (
                   <div className="contact-line">
@@ -2953,7 +3439,7 @@ export default function App() {
                 className="btn-soft"
                 onClick={() => setPreviewBuddy(null)}
               >
-                Tutup
+                Close
               </button>
               {previewBuddy.friend_status === 'none' && (
                 <button
@@ -2969,7 +3455,7 @@ export default function App() {
                 </button>
               )}
               {previewBuddy.friend_status === 'pending_sent' && (
-                <span className="status-tag pending">Menunggu Persetujuan</span>
+                <span className="status-tag pending">Pending Approval</span>
               )}
             </div>
           </div>

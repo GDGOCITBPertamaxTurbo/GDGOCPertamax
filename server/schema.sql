@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS profiles (
   whatsapp TEXT DEFAULT '',
   instagram TEXT DEFAULT '',
   avatar_color TEXT DEFAULT '#0F766E',
+  personality_traits TEXT[] NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS email TEXT UNIQUE;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS personality_traits TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE events DROP CONSTRAINT IF EXISTS events_category_check;
 ALTER TABLE events ADD CONSTRAINT events_category_check CHECK (category IN ('Hackathon', 'Bootcamp', 'Scholarship', 'Competition'));
 ALTER TABLE events ADD COLUMN IF NOT EXISTS thumbnail_url TEXT;
