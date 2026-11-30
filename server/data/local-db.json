@@ -102,7 +102,7 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-aws/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
     },
     {
       "id": "5fe1b9d1640885fb",
@@ -116,7 +116,7 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-jakarta-unggul/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
     },
     {
       "id": "46bec20c7fc409f4",
@@ -130,7 +130,7 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-arab-saudi-kaust/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
     },
     {
       "id": "726617d36751d988",
@@ -144,175 +144,7 @@
       "location_detail": "Online Application",
       "source_url": "https://indbeasiswa.com/beasiswa-meraih-mimpi/",
       "source_name": "IndBeasiswa",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
-    },
-    {
-      "id": "624c8f45a0f9a722",
-      "title": "Belajar di Dicoding Bootcamp Sebelum Memulai Karier Internasional",
-      "category": "Bootcamp",
-      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
-      "is_free": true,
-      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online (Indonesia)",
-      "source_url": "https://www.dicoding.com/blog/belajar-di-dicoding-bootcamp-sebelum-memulai-karier-internasional/",
-      "source_name": "Dicoding Indonesia",
-      "scraped_at": "2026-11-30T13:49:26.050Z"
-    },
-    {
-      "id": "e6532e8ba8240f18",
-      "title": "AI Camp: A New Chapter of Coding Camp – Let’s Shape the Future with AI!",
-      "category": "Bootcamp",
-      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
-      "is_free": true,
-      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online (Indonesia)",
-      "source_url": "https://www.dicoding.com/blog/ai-camp-a-new-chapter-of-coding-camp-lets-shape-the-future-with-ai/",
-      "source_name": "Dicoding Indonesia",
-      "scraped_at": "2026-11-30T13:49:26.050Z"
-    },
-    {
-      "id": "e2cbacae0e472467",
-      "title": "Terus Belajar Dapat Membawa Kita Melangkah Jauh",
-      "category": "Bootcamp",
-      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
-      "is_free": true,
-      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online (Indonesia)",
-      "source_url": "https://www.dicoding.com/blog/terus-belajar-dapat-membawa-kita-melangkah-jauh/",
-      "source_name": "Dicoding Indonesia",
-      "scraped_at": "2026-11-30T13:49:26.050Z"
-    },
-    {
-      "id": "5fddd247695fc4c2",
-      "title": "A New Learning Path Arrives: Jadi AI-Native Web Developer bersama Pijak 2027",
-      "category": "Bootcamp",
-      "registration_date": "Batch 2027 (cek Dicoding)",
-      "is_free": true,
-      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online (Indonesia)",
-      "source_url": "https://www.dicoding.com/blog/a-new-learning-path-arrives-jadi-ai-native-web-developer-bersama-pijak-2027/",
-      "source_name": "Dicoding Indonesia",
-      "scraped_at": "2026-11-30T13:49:26.050Z"
-    },
-    {
-      "id": "befbf069f43d580c",
-      "title": "Beasiswa Unggulan Kemendikdasmen: Peluang Emas Menempuh Pendidikan Tinggi",
-      "category": "Scholarship",
-      "registration_date": "Open Registration (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://seputarkuliah.com/beasiswa-unggulan/",
-      "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-30T13:49:26.054Z"
-    },
-    {
-      "id": "f316969b56cb7599",
-      "title": "Mengecek Orisinilitas Suatu Karya Ilmiah dan Kata Ilmiah",
-      "category": "Scholarship",
-      "registration_date": "Open Registration (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://seputarkuliah.com/kata-ilmiah/",
-      "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-30T13:49:26.054Z"
-    },
-    {
-      "id": "a4dd7b0c51644406",
-      "title": "Berapa Lama Kuliah S1 – Apa Bisa Dipercepat atau  Diperpanjang?",
-      "category": "Scholarship",
-      "registration_date": "Open Registration (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://seputarkuliah.com/berapa-lama-kuliah-s1/",
-      "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-30T13:49:26.054Z"
-    },
-    {
-      "id": "d52f913e06fcc8b9",
-      "title": "Plagiat – Apa Pengertiannya dan Apa Saja Kategorinya?",
-      "category": "Scholarship",
-      "registration_date": "Open Registration (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://seputarkuliah.com/plagiat-adalah/",
-      "source_name": "SeputarKuliah",
-      "scraped_at": "2026-11-30T13:49:26.054Z"
-    },
-    {
-      "id": "be59e5c0ce26dd31",
-      "title": "Beasiswa S2 Jakarta Unggul dari Pemprov DKI Jakarta",
-      "category": "Scholarship",
-      "registration_date": "Open Registration (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "Regional",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://beasiswa.id/2026/beasiswa-s2-jakarta-unggul-dari-pemprov-dki-jakarta/",
-      "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-30T13:49:26.052Z"
-    },
-    {
-      "id": "343f0f436fe42718",
-      "title": "Beasiswa TELADAN 2027 Tanoto Foundation Resmi Dibuka, Kuliah Gratis, Tunjangan Hidup, hingga Kesempatan ke Tingkat Global",
-      "category": "Scholarship",
-      "registration_date": "Open Registration 2027 (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "International",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://beasiswa.id/2026/beasiswa-teladan-2027-tanoto-foundation-resmi-dibuka-kuliah-gratis-tunjangan-hidup-hingga-kesempatan-ke-tingkat-global/",
-      "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-30T13:49:26.052Z"
-    },
-    {
-      "id": "4882a21e5ef0fc3e",
-      "title": "Beasiswa JAPFA Untuk Anak Negeri 2026 Resmi Dibuka, Kesempatan untuk Siswa SMA dan Mahasiswa",
-      "category": "Scholarship",
-      "registration_date": "Open Registration 2026 (see link)",
-      "is_free": true,
-      "price": "Free",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://beasiswa.id/2026/beasiswa-japfa-untuk-anak-negeri-2026-resmi-dibuka-kesempatan-untuk-siswa-sma-dan-mahasiswa/",
-      "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-30T13:49:26.052Z"
-    },
-    {
-      "id": "f88280731480e3bd",
-      "title": "Beasiswa CIMB Niaga 2026 Resmi Dibuka!",
-      "category": "Scholarship",
-      "registration_date": "Until 18 Agustus 2026",
-      "is_free": true,
-      "price": "Free",
-      "scope": "National",
-      "mode": "Online",
-      "location_detail": "Online Application",
-      "source_url": "https://beasiswa.id/2026/beasiswa-cimb-niaga-2026-resmi-dibuka/",
-      "source_name": "Beasiswa.id",
-      "scraped_at": "2026-11-30T13:49:26.052Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
     },
     {
       "id": "3be4d80785cd8ae8",
@@ -326,7 +158,7 @@
       "location_detail": "Online",
       "source_url": "https://kiroween.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
     },
     {
       "id": "cabc344ecc021b38",
@@ -340,7 +172,7 @@
       "location_detail": "Online",
       "source_url": "https://codegeist2026.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
     },
     {
       "id": "24fb28ea6c456e93",
@@ -354,7 +186,7 @@
       "location_detail": "Online",
       "source_url": "https://firebasehybridaihackathon.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
     },
     {
       "id": "34c95b5f29825f75",
@@ -368,7 +200,175 @@
       "location_detail": "Online",
       "source_url": "https://redditgameofday2026.devpost.com/",
       "source_name": "Devpost",
-      "scraped_at": "2026-11-30T13:49:26.051Z"
+      "scraped_at": "2026-11-30T15:35:20.481Z"
+    },
+    {
+      "id": "befbf069f43d580c",
+      "title": "Beasiswa Unggulan Kemendikdasmen: Peluang Emas Menempuh Pendidikan Tinggi",
+      "category": "Scholarship",
+      "registration_date": "Open Registration (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://seputarkuliah.com/beasiswa-unggulan/",
+      "source_name": "SeputarKuliah",
+      "scraped_at": "2026-11-30T15:35:20.483Z"
+    },
+    {
+      "id": "f316969b56cb7599",
+      "title": "Mengecek Orisinilitas Suatu Karya Ilmiah dan Kata Ilmiah",
+      "category": "Scholarship",
+      "registration_date": "Open Registration (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://seputarkuliah.com/kata-ilmiah/",
+      "source_name": "SeputarKuliah",
+      "scraped_at": "2026-11-30T15:35:20.483Z"
+    },
+    {
+      "id": "a4dd7b0c51644406",
+      "title": "Berapa Lama Kuliah S1 – Apa Bisa Dipercepat atau  Diperpanjang?",
+      "category": "Scholarship",
+      "registration_date": "Open Registration (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://seputarkuliah.com/berapa-lama-kuliah-s1/",
+      "source_name": "SeputarKuliah",
+      "scraped_at": "2026-11-30T15:35:20.483Z"
+    },
+    {
+      "id": "d52f913e06fcc8b9",
+      "title": "Plagiat – Apa Pengertiannya dan Apa Saja Kategorinya?",
+      "category": "Scholarship",
+      "registration_date": "Open Registration (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://seputarkuliah.com/plagiat-adalah/",
+      "source_name": "SeputarKuliah",
+      "scraped_at": "2026-11-30T15:35:20.483Z"
+    },
+    {
+      "id": "be59e5c0ce26dd31",
+      "title": "Beasiswa S2 Jakarta Unggul dari Pemprov DKI Jakarta",
+      "category": "Scholarship",
+      "registration_date": "Open Registration (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "Regional",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://beasiswa.id/2026/beasiswa-s2-jakarta-unggul-dari-pemprov-dki-jakarta/",
+      "source_name": "Beasiswa.id",
+      "scraped_at": "2026-11-30T15:35:20.482Z"
+    },
+    {
+      "id": "343f0f436fe42718",
+      "title": "Beasiswa TELADAN 2027 Tanoto Foundation Resmi Dibuka, Kuliah Gratis, Tunjangan Hidup, hingga Kesempatan ke Tingkat Global",
+      "category": "Scholarship",
+      "registration_date": "Open Registration 2027 (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "International",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://beasiswa.id/2026/beasiswa-teladan-2027-tanoto-foundation-resmi-dibuka-kuliah-gratis-tunjangan-hidup-hingga-kesempatan-ke-tingkat-global/",
+      "source_name": "Beasiswa.id",
+      "scraped_at": "2026-11-30T15:35:20.482Z"
+    },
+    {
+      "id": "4882a21e5ef0fc3e",
+      "title": "Beasiswa JAPFA Untuk Anak Negeri 2026 Resmi Dibuka, Kesempatan untuk Siswa SMA dan Mahasiswa",
+      "category": "Scholarship",
+      "registration_date": "Open Registration 2026 (see link)",
+      "is_free": true,
+      "price": "Free",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://beasiswa.id/2026/beasiswa-japfa-untuk-anak-negeri-2026-resmi-dibuka-kesempatan-untuk-siswa-sma-dan-mahasiswa/",
+      "source_name": "Beasiswa.id",
+      "scraped_at": "2026-11-30T15:35:20.482Z"
+    },
+    {
+      "id": "f88280731480e3bd",
+      "title": "Beasiswa CIMB Niaga 2026 Resmi Dibuka!",
+      "category": "Scholarship",
+      "registration_date": "Until 18 Agustus 2026",
+      "is_free": true,
+      "price": "Free",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online Application",
+      "source_url": "https://beasiswa.id/2026/beasiswa-cimb-niaga-2026-resmi-dibuka/",
+      "source_name": "Beasiswa.id",
+      "scraped_at": "2026-11-30T15:35:20.482Z"
+    },
+    {
+      "id": "624c8f45a0f9a722",
+      "title": "Belajar di Dicoding Bootcamp Sebelum Memulai Karier Internasional",
+      "category": "Bootcamp",
+      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
+      "is_free": true,
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/belajar-di-dicoding-bootcamp-sebelum-memulai-karier-internasional/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T15:35:20.480Z"
+    },
+    {
+      "id": "e6532e8ba8240f18",
+      "title": "AI Camp: A New Chapter of Coding Camp – Let’s Shape the Future with AI!",
+      "category": "Bootcamp",
+      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
+      "is_free": true,
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/ai-camp-a-new-chapter-of-coding-camp-lets-shape-the-future-with-ai/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T15:35:20.480Z"
+    },
+    {
+      "id": "e2cbacae0e472467",
+      "title": "Terus Belajar Dapat Membawa Kita Melangkah Jauh",
+      "category": "Bootcamp",
+      "registration_date": "Pendaftaran Terbuka (cek Dicoding)",
+      "is_free": true,
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/terus-belajar-dapat-membawa-kita-melangkah-jauh/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T15:35:20.480Z"
+    },
+    {
+      "id": "5fddd247695fc4c2",
+      "title": "A New Learning Path Arrives: Jadi AI-Native Web Developer bersama Pijak 2027",
+      "category": "Bootcamp",
+      "registration_date": "Batch 2027 (cek Dicoding)",
+      "is_free": true,
+      "price": "Gratis / Beasiswa Pelatihan (cek detail)",
+      "scope": "National",
+      "mode": "Online",
+      "location_detail": "Online (Indonesia)",
+      "source_url": "https://www.dicoding.com/blog/a-new-learning-path-arrives-jadi-ai-native-web-developer-bersama-pijak-2027/",
+      "source_name": "Dicoding Indonesia",
+      "scraped_at": "2026-11-30T15:35:20.480Z"
     },
     {
       "id": "d4bcf229adce5087",
@@ -382,7 +382,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-tfest-pkn-stan-2026-2208",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "bce42f09722f6cbf",
@@ -396,7 +396,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-rector-cup-usk-2026-2204",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "3e17f7a920556b49",
@@ -410,7 +410,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-blueprint-2026-2202",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "25ed35060d546ae1",
@@ -424,7 +424,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-aksara-festival-2026-2200",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "8e1f6fcb07634060",
@@ -438,7 +438,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-olimpiade-sosiologi-season-4-2190",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "c1686df1586bac93",
@@ -452,7 +452,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-acer-smart-school-awards-assa-2026-2186",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "1afb9de230644b53",
@@ -466,7 +466,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-iit-challenge-2026-2180",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "82bb0d3938e6c1a5",
@@ -480,7 +480,7 @@
       "location_detail": "Indonesia (Nasional)",
       "source_url": "https://infolomba.id/info-youth-entrepreneurship-expo-2027-2160",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "b8244e41122b501b",
@@ -494,7 +494,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-abatasa-13-2201",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "id": "34458d2ff6aae0bc",
@@ -508,7 +508,7 @@
       "location_detail": "Online / Hybrid (Indonesia)",
       "source_url": "https://infolomba.id/info-festival-bela-negara--2193",
       "source_name": "InfoLomba.id",
-      "scraped_at": "2026-11-30T13:49:26.042Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "title": "COMPFEST UI — Kompetisi IT & Hackathon Mahasiswa Nasional",
@@ -522,7 +522,7 @@
       "source_url": "https://compfest.id/",
       "source_name": "COMPFEST UI",
       "id": "880ed088d692aa22",
-      "scraped_at": "2026-11-30T13:49:26.041Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "title": "Hacktiv8 Full Stack JavaScript Immersive Bootcamp",
@@ -536,7 +536,7 @@
       "source_url": "https://www.hacktiv8.com/",
       "source_name": "Hacktiv8",
       "id": "e58da214d5340a78",
-      "scraped_at": "2026-11-30T13:49:26.041Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "title": "Binar Academy Full-Stack Web & Product Bootcamp",
@@ -550,7 +550,7 @@
       "source_url": "https://www.binaracademy.com/",
       "source_name": "Binar Academy",
       "id": "63230dfa14e3f98e",
-      "scraped_at": "2026-11-30T13:49:26.041Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "title": "Dicoding Challenge & Developer Event Nasional",
@@ -564,7 +564,7 @@
       "source_url": "https://www.dicoding.com/",
       "source_name": "Dicoding Indonesia",
       "id": "36725faeeee2209e",
-      "scraped_at": "2026-11-30T13:49:26.041Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "title": "Google Developer Student Clubs Solution Challenge",
@@ -578,7 +578,7 @@
       "source_url": "https://developers.google.com/community/gdsc-solution-challenge",
       "source_name": "Google Developers",
       "id": "c35864a2ea313349",
-      "scraped_at": "2026-11-30T13:49:26.041Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     },
     {
       "title": "LPDP Scholarship Official Portal (Kemenkeu RI)",
@@ -592,7 +592,7 @@
       "source_url": "https://lpdp.kemenkeu.go.id/",
       "source_name": "LPDP Kemenkeu",
       "id": "8a2b004c44f7d4eb",
-      "scraped_at": "2026-11-30T13:49:26.041Z"
+      "scraped_at": "2026-11-30T15:35:20.472Z"
     }
   ],
   "auth_links": [

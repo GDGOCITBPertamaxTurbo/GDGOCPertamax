@@ -15,6 +15,7 @@ import { runEventScraper, fetchOgImage } from './services/scraper.js';
 import { FriendStatus, Profile, PublicProfile } from './types.js';
 
 export const app = express();
+export default app;
 app.use(cors());
 app.use(express.json());
 
